@@ -4,7 +4,7 @@ excerpt: "PostgreSQL users and roles are the same underlying object. Learn what 
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-07-17"
-updatedAt: "2026-07-17T06:00:00Z"
+updatedAt: "2026-12-01T02:00:00Z"
 tags: ["Postgres", "database roles", "database users", "MCP", "coding agents"]
 category: "Engineering"
 metaTitle: "PostgreSQL ROLE vs USER for Agent Access"
@@ -147,6 +147,25 @@ The [system information reference](https://www.postgresql.org/docs/current/funct
 
 For the standard PGSandbox path, `session_user` and `current_user` should both be the generated sandbox role. An unexpected difference is a reason to inspect memberships and the SQL executed earlier in the session.
 
+### Check the role your task actually uses
+
+With [PGSandbox installed](/docs/install/) and `psql` on your path, run this in an empty working directory. Let `psql` use the connection settings supplied to the child process; passing your usual admin connection string would test the wrong role.
+
+```sh
+cat > task-role.sql <<'SQL'
+SELECT session_user = current_user AS same_identity,
+         r.rolcanlogin AS can_login,
+         d.datdba = r.oid AS owns_task_db,
+         r.rolsuper AS is_superuser
+  FROM pg_roles AS r
+  JOIN pg_database AS d ON d.datname = current_database()
+  WHERE r.rolname = current_user;
+SQL
+pgsandbox with-database --cleanup always -- psql -X -v ON_ERROR_STOP=1 -f task-role.sql
+```
+
+Expect one row: **true, true, true, false**. The task connected as its own login role and owns this database without being a superuser. This does not test access to other databases. When `psql` exits, the wrapper cleans up the task database and role.
+
 ## Common PostgreSQL ROLE vs USER mistakes
 
 ### Choosing `CREATE USER` because it sounds more restricted
@@ -221,7 +240,7 @@ PGSandbox runs `CREATE ROLE ... LOGIN`, so PostgreSQL treats the generated ident
       "@type": "Article",
       "headline": "PostgreSQL ROLE vs USER for Agent Database Access",
       "datePublished": "2026-07-17",
-      "dateModified": "2026-07-17",
+      "dateModified": "2026-12-01",
       "author": {"@type": "Organization", "name": "PGSandbox Team"},
       "mainEntityOfPage": "https://pgsandbox.dev/blog/postgres-role-vs-user-agent-access/"
     },

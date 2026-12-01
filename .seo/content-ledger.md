@@ -4,6 +4,7 @@
 
 | Date | Type | Title | Slug | Target Keyword | Primary Internal Links | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-01 | Guide refresh | PostgreSQL ROLE vs USER | postgres-role-vs-user-agent-access | postgres roles vs users | /docs/install/ | Added disposable task-role proof. |
 | 2026-06-29 | Guide / checklist | Postgres MCP Server Safety Checklist for Coding Agents | postgres-mcp-server-safety-checklist | postgres mcp server | /, /docs/mcp-tools/, /docs/architecture/ | Rowset row 1578, status `published`. |
 | 2026-06-29 | Comparison | Database Branching vs Disposable Postgres Sandboxes | database-branching-vs-postgres-sandboxes | database branching | /, /docs/mcp-tools/, /docs/architecture/, /docs/install/, /blog/postgres-mcp-server-safety-checklist/ | Rowset row 1586, status `published`; compares environment-oriented branching with task-oriented sandboxes for agent workflows. |
 | 2026-06-30 | How-to / tutorial | How to Clone a Postgres Database Into a Safe Sandbox | how-to-clone-postgres-database-sandbox | postgres clone database | /docs/mcp-tools/, /docs/architecture/, /docs/install/, /blog/postgres-mcp-server-safety-checklist/, /blog/database-branching-vs-postgres-sandboxes/ | Astro Markdown source of truth; uses Postgres primary docs and repo clone implementation as information gain. |
