@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-01
+
+- Added a runnable task-role identity check to the PostgreSQL ROLE vs USER guide.
+
 ## 2026-11-28
 
 - Linked the Testcontainers comparison to the Django CI walkthrough for teams that need a database per pytest shard.
