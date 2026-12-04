@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-04
+
+- Added a before/after validation check to the foreign-key cascade guide.
+
 ## 2026-12-01
 
 - Added a runnable task-role identity check to the PostgreSQL ROLE vs USER guide.
