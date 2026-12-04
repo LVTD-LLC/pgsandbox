@@ -471,6 +471,18 @@ ALTER TABLE cascade_projects
 
 Do not treat `NOT VALID` as "the cascade applies only to new rows." PostgreSQL's [`ALTER TABLE` documentation](https://www.postgresql.org/docs/current/sql-altertable.html) says `NOT VALID` defers the initial scan of old rows when adding a foreign key, while subsequent inserts and updates are still checked. If your migration uses that pattern, add a separate `VALIDATE CONSTRAINT` step and prove the final constraint is validated before calling the rollout complete.
 
+In the existing-data sandbox, run this query immediately after adding the foreign key and again after validating it:
+
+```sql
+SELECT convalidated, pg_get_constraintdef(oid, true) AS definition
+FROM pg_constraint
+WHERE conrelid = 'cascade_projects'::regclass
+  AND conname = 'cascade_projects_account_fk'
+  AND contype = 'f';
+```
+
+Expect exactly one row both times. Before validation, `convalidated` is false and the definition ends in `NOT VALID`. After `ALTER TABLE cascade_projects VALIDATE CONSTRAINT cascade_projects_account_fk`, the flag should be true and the suffix gone. No row means you did not find that foreign key; it is not a pass. Keep the parent-delete test too: validation proves existing references are sound, not that deleting a parent has the intended effect.
+
 ## 5. Check the cost and boundary of cascades
 
 Correct behavior is necessary, but a large cascade can still be operationally expensive.
