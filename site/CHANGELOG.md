@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-07
+
+- Added a task-first guide to choosing a Postgres MCP server: read-only inspection, workload tuning, managed Cloud SQL, or disposable writable databases. Linked it from the safety checklist.
+
 ## 2026-12-04
 
 - Added a before/after validation check to the foreign-key cascade guide.

@@ -4,7 +4,7 @@ excerpt: "A practical checklist for giving AI coding agents Postgres access thro
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-06-29"
-updatedAt: "2026-10-23T02:00:00Z"
+updatedAt: "2026-12-07T02:00:00Z"
 tags: ["postgres", "mcp", "ai-agents", "database-security", "developer-tools"]
 category: "Engineering"
 metaTitle: "Postgres MCP Server Safety Checklist"
@@ -25,6 +25,8 @@ Use this checklist before giving a coding agent a Postgres MCP server.
 ## Choose read-only inspection or disposable writes first
 
 Use read-only Postgres MCP access to inspect an existing database. Use a disposable database when the task must change schema or data. These solve different problems; a read-only query option does not make an entire MCP server read-only.
+
+For a task-by-task map of maintained servers, including tuning and managed-cloud options, see [which Postgres MCP server to use](/blog/which-postgres-mcp-server/).
 
 An existing-database connector can be the better fit when you need:
 
