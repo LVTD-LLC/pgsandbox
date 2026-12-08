@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-08
+
+- Linked the Postgres MCP server chooser from the homepage and the MCP tool contract docs.
+
 ## 2026-12-07
 
 - Added a task-first guide to choosing a Postgres MCP server: read-only inspection, workload tuning, managed Cloud SQL, or disposable writable databases. Linked it from the safety checklist.
