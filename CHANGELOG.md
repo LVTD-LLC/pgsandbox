@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-09
+
+- Added a README section linking the PGSandbox MCP listing on Glama, where you can browse its tools and quality score.
+
 ## 2026-12-08
 
 - Linked the Postgres MCP server chooser from the homepage and the MCP tool contract docs.
