@@ -40,6 +40,7 @@ shared developer database.
 - [Testing](#testing)
 - [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
+- [Glama Listing](#glama-listing)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -1997,6 +1998,17 @@ If blog table checks fail, build first and then run:
 ```bash
 npm run site:check-blog-tables
 ```
+
+## Glama Listing
+
+PGSandbox MCP is listed on Glama:
+[glama.ai/mcp/servers/LVTD-LLC/pgsandbox](https://glama.ai/mcp/servers/LVTD-LLC/pgsandbox).
+Use the listing to browse the server's MCP tools and check its Glama quality
+score before you install it.
+
+PGSandbox is a local stdio server that needs a managed local or explicit
+Postgres runtime, so follow [Getting Started](#getting-started) to run it with
+your own MCP client.
 
 ## Contributing
 
