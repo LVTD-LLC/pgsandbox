@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-10
+
+- Renamed the blog index to Postgres sandbox guides and pointed new readers to the database sandbox primer and install docs.
+
 ## 2026-12-09
 
 - Added a README section linking the PGSandbox MCP listing on Glama, where you can browse its tools and quality score.

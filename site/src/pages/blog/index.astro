@@ -6,7 +6,7 @@ const posts = await getPublishedBlogPosts();
 const featuredPost = posts[0];
 const remainingPosts = featuredPost ? posts.slice(1) : posts;
 const canonicalUrl = new URL('/blog/', Astro.site || Astro.url.origin).toString();
-const description = 'Notes on safe disposable Postgres databases, MCP workflows, and agent-driven backend development.';
+const description = 'Postgres sandbox guides: test migrations, locks, transactions and extensions in disposable local databases that coding agents create and delete.';
 
 function toSchemaDateTime(value: string) {
   const trimmed = value.trim();
@@ -53,7 +53,7 @@ const structuredData = {
 };
 ---
 <BaseLayout
-  title="Blog - PGSandbox"
+  title="Postgres Sandbox Guides for Coding Agents and Tests - PGSandbox"
   description={description}
   canonicalUrl={canonicalUrl}
   structuredData={structuredData}
@@ -61,10 +61,15 @@ const structuredData = {
   <main id="content" class="blog-index">
     <section class="container blog-hero">
       <p class="section-label">blog</p>
-      <h1>Notes on safer database work for AI agents.</h1>
+      <h1>Postgres sandbox guides for coding agents and tests.</h1>
       <p>
         Practical writing about disposable Postgres databases, migration validation, SQL checks, and keeping agent
         experiments away from shared development state.
+      </p>
+      <p>
+        New to the idea? Start with <a href="/blog/what-is-database-sandbox/">What is a database sandbox?</a>
+        PGSandbox runs on your machine as a CLI and MCP server, not as a hosted browser SQL playground;
+        <a href="/docs/install/">install it</a> to create your first sandbox.
       </p>
     </section>
 
