@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-11
+
+- Added a guide comparing PGlite, embedded-postgres libraries, and disposable Postgres sandboxes for tests and coding agents. Linked it from the database sandbox primer and the Testcontainers comparison.
+
 ## 2026-12-10
 
 - Renamed the blog index to Postgres sandbox guides and pointed new readers to the database sandbox primer and install docs.
