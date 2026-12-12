@@ -4,7 +4,7 @@ excerpt: "Compare Testcontainers Postgres with task-scoped disposable Postgres s
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-07-03"
-updatedAt: "2026-12-11T02:00:00Z"
+updatedAt: "2026-12-12T02:00:00Z"
 tags: ["Postgres", "Testcontainers", "database sandbox", "AI agents", "MCP"]
 category: "Engineering"
 metaTitle: "Testcontainers vs Postgres Sandboxes"
@@ -41,6 +41,42 @@ That is a good answer to a common testing problem: your application behaves diff
 Testcontainers also fits how developers already think about test code. The test class defines the dependency. The framework starts it, provides a connection string, and stops it after the relevant test scope. The Testcontainers JUnit 5 lifecycle guide explains that static containers can be started once for a test class, while instance containers can start before each test method and stop afterward (https://testcontainers.com/guides/testcontainers-container-lifecycle/).
 
 For ordinary integration tests, that is exactly the right abstraction. The test is the owner. The container is the fixture.
+
+## What a Testcontainers Postgres setup looks like
+
+If you searched for "testcontainers postgres", you probably want the setup itself. The official [PostgreSQL module page](https://testcontainers.com/modules/postgresql/) lists one dependency and one start call per language. Two of them:
+
+```bash
+pip install testcontainers[postgres]
+```
+
+```python
+with PostgresContainer("postgres:16") as postgres:
+    engine = sqlalchemy.create_engine(postgres.get_connection_url())
+```
+
+```bash
+npm install @testcontainers/postgresql --save-dev
+```
+
+```js
+const container = await new PostgreSqlContainer("postgres:13.3-alpine").start();
+```
+
+The same page covers Java, Go, .NET and Rust. In every language, the pattern makes the same assumptions:
+
+- A Docker-compatible runtime is reachable from the test process.
+- The image tag in code decides the PostgreSQL version, and the runtime pulls the image if it is not cached.
+- Each container is a full PostgreSQL server. Test code reads the connection details from the container object.
+- The container stops when the `with` block, test scope or explicit `stop()` call ends.
+
+For a test suite that already runs Docker, that is a short and reliable setup. If Docker is the part you want to avoid, and the test only needs PostgreSQL, PGSandbox has a similar one-shot boundary on the managed local cluster:
+
+```bash
+pgsandbox with-database --cleanup always -- python -m pytest tests/integration
+```
+
+PGSandbox creates a database and scoped role, runs the command with `DATABASE_URL`, `PGSANDBOX_DATABASE_URL` and libpq `PG*` variables set, then deletes the database. It keeps the child's nonzero exit code. Use `--cleanup on-success` to keep a failed database for debugging. This is not a drop-in replacement. Test code reads an environment variable instead of a container object, you get no extra services, and you pick the PostgreSQL major with `--postgres-version` instead of an image tag. The [integration test guide](/blog/run-integration-tests-disposable-postgres-database/) covers the full workflow.
 
 ## Where Testcontainers is awkward for agent database work
 
