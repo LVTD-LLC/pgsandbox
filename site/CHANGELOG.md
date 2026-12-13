@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-13
+
+- Corrected cleanup wording in the README, the Docker host Postgres guide, and the agent SQL test database guide: TTL marks a sandbox expired, and `cleanup_expired` (run manually or on your own schedule) removes it.
+
 ## 2026-12-12
 
 - Added a minimal Testcontainers PostgreSQL setup section to the Testcontainers comparison, with the Docker assumptions it carries and the PGSandbox one-shot equivalent.

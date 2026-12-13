@@ -217,8 +217,8 @@ MCP workflow is:
 1. Create a sandbox with `create_database`.
 2. Run SQL with `run_sql` or run a repo command with `run_repo_command`.
 3. Inspect schema with `describe_schema` or `schema_digest`.
-4. Delete the sandbox with `delete_database`, or let TTL cleanup remove it
-   later.
+4. Delete the sandbox with `delete_database`. TTL only marks it expired; run
+   `cleanup_expired` (or schedule it) to remove expired sandboxes later.
 
 Agents that prefer shell commands can run the same tool contracts directly
 through the CLI:

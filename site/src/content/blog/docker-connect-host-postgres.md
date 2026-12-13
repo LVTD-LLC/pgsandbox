@@ -4,7 +4,7 @@ excerpt: "Connect a Dockerized app to PostgreSQL running on the host without rel
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-07-18"
-updatedAt: "2026-07-18T06:00:00Z"
+updatedAt: "2026-12-13T02:00:00Z"
 tags: ["Postgres", "Docker", "Docker Compose", "database connections", "coding agents"]
 category: "Engineering"
 metaTitle: "Connect Docker to Host PostgreSQL Safely"
@@ -51,7 +51,7 @@ Use this six-step path when the application process runs in Docker and the selec
 3. Select `connectionStrings.localContainer` from the result. On native Linux Docker Engine, add the `host-gateway` mapping and verify that the PostgreSQL listener is reachable from the bridge.
 4. Inject the returned URL unchanged into the application service at runtime. Do not reconstruct it or assume port 5432.
 5. Run the application check or migration from the container, then verify database effects with bounded SQL or a schema diff.
-6. Delete the sandbox when the proof is complete, or let its TTL cleanup policy remove it.
+6. Delete the sandbox when the proof is complete. Its TTL only marks it expired; an explicit or scheduled `cleanup_expired` run removes it after expiry.
 
 The credential-bearing result is sensitive. Prefer `run_repo_command` injection when PGSandbox can launch the required command without returning the raw URL to an intermediate workflow.
 
