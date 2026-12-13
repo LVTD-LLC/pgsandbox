@@ -4,7 +4,7 @@ excerpt: "Create a task-scoped Postgres test database when a coding agent needs 
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-07-02"
-updatedAt: "2026-09-24T06:00:00Z"
+updatedAt: "2026-12-13T02:00:00Z"
 tags: ["Postgres", "test database", "AI agents", "MCP", "SQL validation"]
 category: "Engineering"
 metaTitle: "Postgres Test Database for Agent SQL"
@@ -190,7 +190,7 @@ Here is the operational checklist:
 5. Run the generated SQL as the scoped role.
 6. Capture bounded output and errors.
 7. Compare schema before and after when schema changed.
-8. Delete the database and role, or let TTL cleanup catch interrupted runs.
+8. Delete the database and role. For interrupted runs, a scoped `cleanup_expired` call (manual or scheduled) removes sandboxes after their TTL expires; TTL alone does not delete anything.
 
 With PGSandbox, the same loop maps to the product surface:
 

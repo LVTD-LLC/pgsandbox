@@ -26,7 +26,8 @@ isolated disposable one should be faster and safer than skipping verification.
    `~/.pgsandbox/`, choosing a free high port.
 4. Ask an agent to create a disposable database for a task.
 5. Apply schema, seed data, run SQL, inspect the schema, and gather results.
-6. Delete the database explicitly or let TTL cleanup remove it.
+6. Delete the database explicitly, or run `cleanup_expired` after it expires.
+   TTL marks expiry; it does not delete on a timer.
 
 The next primary workflow is cloning an existing database into a disposable
 sandbox. The source may be production, staging, or another development
