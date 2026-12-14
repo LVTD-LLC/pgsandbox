@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-14
+
+- Linked the disposable Postgres integration-testing guide to the Testcontainers and embedded Postgres/PGlite comparisons so readers choosing a test database setup can compare approaches.
+
 ## 2026-12-13
 
 - Corrected cleanup wording in the README, the Docker host Postgres guide, and the agent SQL test database guide: TTL marks a sandbox expired, and `cleanup_expired` (run manually or on your own schedule) removes it.
