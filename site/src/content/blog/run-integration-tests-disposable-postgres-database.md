@@ -4,7 +4,7 @@ excerpt: "Run a repository test command against a fresh Postgres database, prese
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-07-22"
-updatedAt: "2026-11-20T02:00:00Z"
+updatedAt: "2026-12-14T02:00:00Z"
 tags: ["Postgres", "integration testing", "test databases", "coding agents", "CI"]
 category: "Engineering"
 metaTitle: "Run Tests in a Disposable Postgres Database"
@@ -19,6 +19,8 @@ To run integration tests in a disposable Postgres database, create the database 
 PGSandbox packages that lifecycle into `pgsandbox with-database`. The command creates a fresh database and restricted login role, supplies standard connection variables to one child process, captures credential-redacted output, and applies an explicit cleanup policy. The application gets real PostgreSQL behavior without receiving the lifecycle credential that created the database.
 
 This guide uses a **Session Proof Contract** with five fields: target, command, result, retention, and cleanup. If a CI job or coding agent cannot report those five fields, it has not produced a reproducible database-test result.
+
+Still choosing a test database setup? If your tests already start containers, compare this workflow with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes/). If you want the test process itself to own the database, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests/): PGlite runs with a single exclusive connection, so it is a poor fit for lock, isolation, or deadlock tests that need several real sessions.
 
 ## In this guide
 
