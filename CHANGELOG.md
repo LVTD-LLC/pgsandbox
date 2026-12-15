@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-15
+
+- Added a section to the embedded Postgres vs PGlite guide that separates pg-mem (a JavaScript Postgres emulator), PGlite, and real Postgres with non-durable settings, for readers searching for in-memory Postgres for tests.
+
 ## 2026-12-14
 
 - Linked the disposable Postgres integration-testing guide to the Testcontainers and embedded Postgres/PGlite comparisons so readers choosing a test database setup can compare approaches.

@@ -4,7 +4,7 @@ excerpt: "Compare PGlite, embedded-postgres libraries, and disposable Postgres s
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-12-11"
-updatedAt: "2026-12-11T02:00:00Z"
+updatedAt: "2026-12-15T02:00:00Z"
 tags: ["postgres", "testing", "pglite", "embedded-postgres", "comparison"]
 category: "Engineering"
 metaTitle: "Embedded Postgres vs PGlite for Tests"
@@ -65,6 +65,16 @@ Several libraries share the "embedded postgres" name. They all run genuine Postg
 
 Because these are real servers, everything PGlite cannot do works: many connections, real locking, roles, and the normal wire protocol with your production driver. What you give up is portability across languages. The lifecycle lives inside one language's test framework. A Go helper does not help a Python migration script, and the Java rule does not help a shell-based CI step. The Go library's CLI narrows that gap for single commands.
 
+## What about pg-mem and "in-memory Postgres"?
+
+Searches for "in-memory Postgres for testing" usually lead to one of three things. Only one of them is a Postgres emulator.
+
+- **[pg-mem](https://github.com/oguimbal/pg-mem)** is an emulator, not Postgres. It is a JavaScript reimplementation that runs in Node or the browser, with adapters for node-postgres, pg-promise, Knex, Kysely, TypeORM, MikroORM, and others. Its SQL parser is home-made, and the README calls the implementation "a best effort to replicate PG." It also lists known differences: materialized views behave like always-current views, there is no timezone support, number-like types such as `numeric(x,y)` are JavaScript numbers, indexes are basic, and native extensions are not implemented. In return you get instant restore points (`db.backup()` and `backup.restore()`), which make resetting state between unit tests nearly free.
+- **PGlite** is real Postgres code compiled to WebAssembly, covered above. In-memory mode is its default, but its single exclusive connection still applies.
+- **A normal Postgres server with non-durable settings** is real Postgres made faster. PostgreSQL's [non-durable settings](https://www.postgresql.org/docs/current/non-durability.html) page lists the options: put the data directory on a RAM disk, turn off `fsync`, `synchronous_commit`, and `full_page_writes`, checkpoint less often, or use unlogged tables. These trade crash safety for speed, which is usually fine for a throwaway test cluster and never fine for data you want to keep.
+
+The test-design rule is the same as before. pg-mem is fine for checking that application code issues the queries you expect. When a test claims something about Postgres behavior, such as a constraint, a trigger, a numeric rounding rule, a timezone conversion, or a refresh of a materialized view, run it on real Postgres. Use PGlite for one connection and a real server for many.
+
 ## Disposable Postgres sandboxes: a database per task
 
 A disposable sandbox moves the boundary from the test process to the task. PGSandbox is a Rust CLI and MCP server that creates one tracked PostgreSQL database and one scoped login role per task. By default it starts and reuses a managed local Postgres cluster under `~/.pgsandbox/`, without Docker and without binding `localhost:5432`. You can also point it at an explicit Postgres admin profile you control.
@@ -113,6 +123,10 @@ You can combine them. Plenty of teams run PGlite for fast unit tests and a real 
 ### Is PGlite real Postgres?
 
 It is Postgres compiled to WebAssembly, so SQL behaves like Postgres. The process model differs: one exclusive connection, running inside a JavaScript runtime. Tests that depend on multiple concurrent sessions need a normal server.
+
+### Is pg-mem the same as PGlite?
+
+No. pg-mem is a JavaScript emulator of Postgres with its own SQL parser and documented gaps, such as no timezone support. PGlite is the Postgres source compiled to WebAssembly. Both run in-process with no server, but only PGlite executes Postgres's own code.
 
 ### Does embedded-postgres need Docker?
 
