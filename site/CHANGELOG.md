@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-16
+
+- Added a short next-step panel at the end of every blog post that links to the install guide and the MCP tools reference, so readers who finish a guide can try PGSandbox. Docs-link click events from that panel now carry a `location` label so it can be measured separately from in-article links.
+
 ## 2026-12-15
 
 - Added a section to the embedded Postgres vs PGlite guide that separates pg-mem (a JavaScript Postgres emulator), PGlite, and real Postgres with non-durable settings, for readers searching for in-memory Postgres for tests.

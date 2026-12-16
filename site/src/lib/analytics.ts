@@ -54,10 +54,13 @@ if (enabled) {
     if (!(target instanceof HTMLAnchorElement)) return;
     const url = new URL(target.href, location.href);
     if (!['http:', 'https:'].includes(url.protocol)) return;
+    // Fixed, public placement labels only (for example "blog-next-step").
+    const placement = target.closest<HTMLElement>('[data-analytics-location]')?.dataset.analyticsLocation;
+    const context = placement ? { location: placement } : {};
     if (url.origin !== location.origin) {
-      capture('pgsandbox_outbound_link_clicked', { destination: `${url.origin}${url.pathname}` });
+      capture('pgsandbox_outbound_link_clicked', { destination: `${url.origin}${url.pathname}`, ...context });
     } else if (url.pathname.startsWith('/docs/')) {
-      capture('pgsandbox_docs_link_clicked', { destination: url.pathname });
+      capture('pgsandbox_docs_link_clicked', { destination: url.pathname, ...context });
     }
   });
 }

@@ -108,6 +108,18 @@ const structuredData = {
       <div class="blog-content">
         <Content />
       </div>
+
+      <aside class="post-next-step" aria-labelledby="post-next-step-title" data-analytics-location="blog-next-step">
+        <h2 id="post-next-step-title">Give each agent task its own Postgres database</h2>
+        <p>
+          PGSandbox is an open-source, local-first Postgres MCP server. Each coding-agent task gets an isolated
+          database and a scoped login, with a tracked cleanup workflow. It runs on your machine with no hosted account.
+        </p>
+        <div class="post-next-step-actions">
+          <a class="button primary" href="/docs/install/">Install PGSandbox</a>
+          <a class="button subtle" href="/docs/mcp-tools/">See the MCP tools</a>
+        </div>
+      </aside>
     </article>
   </main>
 </BaseLayout>
@@ -202,6 +214,33 @@ const structuredData = {
 
   .blog-content {
     padding-top: 2rem;
+  }
+
+  .post-next-step {
+    margin-top: 3.2rem;
+    padding: 1.6rem 1.7rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+  }
+
+  .post-next-step h2 {
+    margin: 0 0 0.6rem;
+    font-size: 1.45rem;
+    line-height: 1.2;
+  }
+
+  .post-next-step p {
+    margin: 0 0 1.2rem;
+    color: var(--muted);
+    font-size: 1.02rem;
+    line-height: 1.65;
+  }
+
+  .post-next-step-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
   .blog-content :global(h2) {
