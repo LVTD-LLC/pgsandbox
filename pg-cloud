@@ -1,0 +1,111 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["aiohttp>=3.13.4,<4"]
+# ///
+"""Provision one hosted Postgres sandbox, run a command and clean up."""
+import argparse
+import asyncio
+import os
+import signal
+import sys
+import uuid
+
+import aiohttp
+
+API = 'https://pgsandbox.dev/api/v1'
+
+
+async def tunnel(session, endpoint, reader, writer):
+    try:
+        async with session.ws_connect(endpoint, compress=0, heartbeat=25) as ws:
+            async def upload():
+                while chunk := await reader.read(65536):
+                    await ws.send_bytes(chunk)
+
+            async def receive():
+                async for message in ws:
+                    if message.type != aiohttp.WSMsgType.BINARY:
+                        break
+                    writer.write(message.data)
+                    await writer.drain()
+
+            tasks = [asyncio.create_task(f()) for f in (upload, receive)]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+    except (aiohttp.ClientError, OSError, TimeoutError):
+        print('PGSandbox tunnel unavailable.', file=sys.stderr)
+    finally:
+        writer.close()
+
+
+async def run(session, options, command):
+    async with session.post(API + '/sandboxes', json=options, allow_redirects=False) as response:
+        if response.status != 200:
+            raise SystemExit(f'PGSandbox creation failed (HTTP {response.status}).')
+        db = await response.json()
+    endpoint = API + '/sandboxes/' + str(uuid.UUID(db['id']))
+    try:
+        def accept(reader, writer):
+            return tunnel(session, endpoint + '/connect', reader, writer)
+
+        async with await asyncio.start_server(accept, '127.0.0.1', 0) as listener:
+            port = str(listener.sockets[0].getsockname()[1])
+            password = db['password']
+            url = f'postgresql://tester:{password}@127.0.0.1:{port}/postgres?sslmode=disable'
+            env = dict(os.environ, DATABASE_URL=url, PGHOST='127.0.0.1', PGPORT=port,
+                       PGUSER='tester', PGPASSWORD=password, PGDATABASE='postgres', PGSSLMODE='disable')
+            for key in ('PGSANDBOX_API_KEY','PGHOSTADDR','PGSERVICE','PGSERVICEFILE'):
+                env.pop(key, None)
+            child = await asyncio.create_subprocess_exec(*command, env=env)
+            try:
+                return await child.wait()
+            finally:
+                if child.returncode is None:
+                    child.terminate()
+                    try:
+                        await asyncio.wait_for(child.wait(), 5)
+                    except TimeoutError:
+                        child.kill()
+                        await child.wait()
+    finally:
+        try:
+            async with session.delete(endpoint, allow_redirects=False, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                if r.status not in (200, 404):
+                    raise OSError()
+        except (aiohttp.ClientError, OSError, TimeoutError):
+            print('Early cleanup unconfirmed; automatic expiry still applies.', file=sys.stderr)
+
+
+async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--template')
+    source.add_argument('--version', type=int, choices=[16,17,18])
+    parser.add_argument('--extension', action='append', dest='extensions')
+    parser.add_argument('--ttl', type=int, dest='ttl_seconds')
+    parser.add_argument('command', nargs=argparse.REMAINDER)
+    args = vars(parser.parse_args())
+    command = args.pop('command')
+    if command[:1] == ['--']:
+        command.pop(0)
+    if not command or (args['template'] and args['extensions']):
+        parser.error('Use [--template NAME | --version N] -- COMMAND ...; configure template extensions at build time.')
+    token = os.environ.pop('PGSANDBOX_API_KEY', '')
+    if not token:
+        parser.error('Set PGSANDBOX_API_KEY first.')
+    if sys.platform != 'win32':
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    async with aiohttp.ClientSession(headers={'Authorization':'Bearer '+token}) as session:
+        return await run(session, {k:v for k,v in args.items() if v is not None}, command)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(asyncio.run(main()))
+    except (aiohttp.ClientError, OSError, TimeoutError):
+        sys.exit('Check the command and network connection.')

@@ -34,3 +34,14 @@ On a disposable Linux worker that only your trusted team uses, install the execu
 ```
 
 The child inherits a libpq-compatible DATABASE_URL through an owner-only local Unix socket. The wrapper closes the tunnel and requests deletion even when tests fail. The server timer covers abrupt disconnects. TTL limits database lifetime, not command runtime. Do not share worker SSH credentials with untrusted PRs or agents: they grant shell access. Run the wrapper from trusted CI, not a fork. This is self-hosting, not a shared tenant service.
+
+## Hosted databases
+
+For hosted runs you need [uv](https://docs.astral.sh/uv/) and a personal key from [PGSandbox Settings](https://pgsandbox.dev/settings), not PostgreSQL server tools or SSH. Store the key as a CI secret named PGSANDBOX_API_KEY. From this checkout:
+
+```sh
+./pg-cloud --version 17 --extension pgcrypto -- psql -c 'select version()'
+./pg-cloud --template orders-v1 --ttl 900 -- npm test
+```
+
+[Build the template](https://pgsandbox.dev/docs/api) first for the second command. The wrapper supplies DATABASE_URL and libpq variables, relays loopback traffic over an authenticated encrypted WebSocket, and requests cleanup even if tests fail. Your command must run in the same network namespace as the wrapper. Keep credentials and database URLs out of logs. Run trusted jobs only; masking a secret from the child environment does not isolate malicious code on a shared CI host. Hosted databases expire after three hours by default.
