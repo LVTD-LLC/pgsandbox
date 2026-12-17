@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-17
+
+- Added a Postgres MCP Pro setup guide: why `postgres-mcp` 0.3.0 no longer installs (its pinned `pglast` version left PyPI), three working setups, restricted versus unrestricted mode results from a local test, and which tools need `pg_stat_statements` or `hypopg`. Linked it from the Postgres MCP server chooser.
+
 ## 2026-12-16
 
 - Added a short next-step panel at the end of every blog post that links to the install guide and the MCP tools reference, so readers who finish a guide can try PGSandbox. Docs-link click events from that panel now carry a `location` label so it can be measured separately from in-article links.

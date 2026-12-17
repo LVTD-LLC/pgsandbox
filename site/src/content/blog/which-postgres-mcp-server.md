@@ -4,7 +4,7 @@ excerpt: "Pick a Postgres MCP server by the job: read-only questions about an ex
 author: "PGSandbox Team"
 status: "published"
 publishedAt: "2026-12-07"
-updatedAt: "2026-12-07T02:00:00Z"
+updatedAt: "2026-12-17T02:00:00Z"
 tags: ["postgres", "mcp", "ai-agents", "developer-tools", "comparison"]
 category: "Engineering"
 metaTitle: "Which Postgres MCP Server Should You Use?"
@@ -44,7 +44,7 @@ Two things read-only mode does not fix. First, read permission still discloses d
 
 Index advice is only as good as the statistics behind it. A small fixture database cannot tell you which index helps production, because the planner's choices depend on real data volume and distribution.
 
-[Postgres MCP Pro](https://github.com/crystaldba/postgres-mcp) is built for this job. It documents database health checks (index health, connections, vacuum, replication lag), EXPLAIN review, hypothetical-index simulation, and workload-based index tuning. Full tuning needs the `pg_stat_statements` and `hypopg` extensions loaded on the target database. Run it in restricted mode against production-like systems.
+[Postgres MCP Pro](https://github.com/crystaldba/postgres-mcp) is built for this job. It documents database health checks (index health, connections, vacuum, replication lag), EXPLAIN review, hypothetical-index simulation, and workload-based index tuning. Full tuning needs the `pg_stat_statements` and `hypopg` extensions loaded on the target database. Run it in restricted mode against production-like systems. The current 0.3.0 package fails to install because of a removed dependency; see [Postgres MCP Pro setup](/blog/postgres-mcp-pro-setup/) for working install paths and what restricted mode blocked in our test.
 
 PGSandbox has an `explain_query` tool, but it returns plans from a disposable database. That is useful for checking that a query uses an index you just created in a migration; it is not a substitute for workload analysis.
 
