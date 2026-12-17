@@ -87,3 +87,16 @@ test('never captures exceptions (PostHog error tracking is not used)', () => {
     assert.equal(load().options.capture_exceptions, false);
     assert.equal(load('', undefined, true, false).options.capture_exceptions, false);
 });
+
+test('URL properties exclude query strings and fragments, including nested initial properties', () => {
+    const { options } = load();
+    const event = { properties: {
+        $current_url: 'https://pgsandbox.dev/docs?token=private#secret',
+        $referrer: 'https://example.org/?code=private',
+        $set_once: { $initial_current_url: 'https://pgsandbox.dev/#private' },
+    } };
+    const clean = options.before_send(event);
+    assert.equal(clean.properties.$current_url, 'https://pgsandbox.dev/docs');
+    assert.equal(clean.properties.$referrer, 'https://example.org/');
+    assert.equal(clean.properties.$set_once.$initial_current_url, 'https://pgsandbox.dev/');
+});

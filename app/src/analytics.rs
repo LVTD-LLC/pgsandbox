@@ -85,7 +85,6 @@ impl crate::AppState {
                 event.insert_prop(key, value).expect("JSON values serialize");
             }
         }
-        event.insert_prop("$set", serde_json::json!({"email": user.email})).expect("JSON values serialize");
         event.insert_prop("$set_once", serde_json::json!({"created_at": user.created_at.format(&time::format_description::well_known::Rfc3339).ok()})).expect("JSON values serialize");
         if let Some((trace_id, span_id)) = crate::observability::trace_ids() {
             event.insert_prop("$trace_id", trace_id).expect("string serializes");

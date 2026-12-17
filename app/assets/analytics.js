@@ -18,6 +18,19 @@
             disable_surveys: true,
             enable_heatmaps: false,
             advanced_disable_feature_flags: true,
+            before_send: function (event) {
+                if (!event || !event.properties) return event;
+                var props = event.properties;
+                [props, props.$set, props.$set_once].forEach(function (group) {
+                    if (!group) return;
+                    Object.keys(group).forEach(function (key) {
+                        if (typeof group[key] === 'string' && /^https?:/.test(group[key])) {
+                            group[key] = group[key].split(/[?#]/)[0];
+                        }
+                    });
+                });
+                return event;
+            },
             loaded: function (posthog) {
                 // Clear a previous account before capturing signed-out visits or
                 // switching accounts. Keep anonymous IDs stable between pages.

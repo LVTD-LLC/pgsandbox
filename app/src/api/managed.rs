@@ -100,6 +100,8 @@ async fn create(
             .body(payload(body)?),
     )
     .await?;
+    #[cfg(feature = "posthog-product")]
+    s.track(&u, "sandbox created", serde_json::json!({}));
     // Reporting errors must not discard one-time credentials or encourage retries.
     if record_creation(&s.pool).await.is_err() {
         tracing::warn!("Failed to count hosted database creation");

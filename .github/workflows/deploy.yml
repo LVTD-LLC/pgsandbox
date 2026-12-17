@@ -35,6 +35,10 @@ on:
         required: true
       TURNSTILE_SECRET_KEY:
         required: true
+      SENTRY_DSN:
+        required: true
+      POSTHOG_PROJECT_TOKEN:
+        required: true
       MAILGUN_SENDING_KEY:
         required: true
 
@@ -108,6 +112,8 @@ jobs:
           TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           MAILGUN_SENDING_KEY: ${{ secrets.MAILGUN_SENDING_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           PGBOX_TOKEN: ${{ secrets.PGBOX_TOKEN }}
         run: |
           # Boots Postgres the first time; skipped when it already exists.
@@ -124,6 +130,8 @@ jobs:
           TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
           MAILGUN_SENDING_KEY: ${{ secrets.MAILGUN_SENDING_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           PGBOX_TOKEN: ${{ secrets.PGBOX_TOKEN }}
         run: kamal lock release || true
 

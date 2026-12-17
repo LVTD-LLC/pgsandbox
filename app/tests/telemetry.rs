@@ -180,7 +180,7 @@ async fn exports_events_profiles_errors_logs_and_correlated_traces(pool: sqlx::P
         "PostHog error tracking is not used: {events:?}"
     );
     for event in &events {
-        assert_eq!(event["properties"]["$set"]["email"], "telemetry@example.com");
+        assert!(!event.to_string().contains("telemetry@example.com"));
         assert!(event["properties"]["$set_once"]["created_at"].as_str().is_some());
         if cfg!(feature = "posthog-traces") {
             assert_eq!(event["properties"]["$trace_id"], "11111111111111111111111111111111");

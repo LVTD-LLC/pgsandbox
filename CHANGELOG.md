@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Enable Sentry errors and sampled traces, plus PostHog pageviews and product events including successful sandbox creates.
 - Count successful hosted database creates by UTC day without storing user or sandbox identifiers.
 - Launch the elephant logo, downloadable media kit, app icons and branded social previews.
 - Provision disposable Postgres clusters from account-owned snapshots over the authenticated API and tunnel connections over HTTPS.

@@ -12,7 +12,7 @@ default-run = "pgsandbox"
 workspace = true
 
 [features]
-default = ["auth", "blog", "docs", "api", "mcp"]
+default = ["auth", "blog", "docs", "api", "mcp", "posthog-web", "posthog-product", "sentry-errors", "sentry-traces"]
 # Accounts: email-code sign-up, sign-in, passkeys, two-factor, settings, the dashboard
 # and the admin panel. Off means a public site with no accounts; the features below
 # that act on behalf of a user turn it on.
