@@ -21,6 +21,6 @@ npm test
 
 The example uses jq. For application-managed migrations, export schema and synthetic fixtures as plain SQL first. Do not copy production secrets or identifiable customer records. Each input runs in a separate psql session. Use a new template name after changing migrations, seed data, extensions or server major version. Keep the selected binaries installed.
 
-Runs have an independent cluster, a private Unix socket, a random SCRAM password and a non-superuser owner. No TCP listener. Expiration defaults to three hours; shorten with `--ttl SECONDS`. **Install the reaper**: expiry marks a run for deletion, and the next scheduled reap stops it and frees storage. Templates persist. For a custom PGSANDBOX_HOME, give cron the same absolute directory.
+Runs have an independent cluster, a private Unix socket, a random SCRAM password and a non-superuser owner. No TCP listener. Expiration defaults to three hours; shorten with `--ttl SECONDS`. A detached timer stops each expired run and frees storage. Install the cron fallback as well for restarts or interrupted timers. Templates persist. For a custom PGSANDBOX_HOME, give cron the same absolute directory.
 
 Run `bash tests/smoke` for the two-copy isolation and cleanup check. PostgreSQL articles are in [blog](blog).

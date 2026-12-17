@@ -21,3 +21,7 @@ echo 1 > "$PGSANDBOX_HOME/runs/$id/expires"
 ./pgsandbox reap
 test ! -d "$PGSANDBOX_HOME/runs/$id"
 test "$(query "$b" 'select * from orders')" = 42
+c=$(./pgsandbox create orders --ttl 3)
+run="$PGSANDBOX_HOME/runs/$(jq -r .id <<<"$c")"
+for i in {1..20}; do [[ -d "$run" ]] || break; sleep 1; done
+test ! -d "$run"
