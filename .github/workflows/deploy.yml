@@ -1,0 +1,145 @@
+# Called after CI checks on main when DEPLOY_ENABLED is true.
+#
+# Builds the image, pushes it to GHCR, joins the tailnet as tag:ci, then
+# deploys to prod-1 with Kamal (config/deploy.yml) over SSH. To redeploy main
+# manually, run the CI workflow; checks must pass first.
+#
+# Repository secrets:
+#   KAMAL_SSH_PRIVATE_KEY   deploy key authorized for deploy@prod-1
+#   TS_OAUTH_CLIENT_ID      Tailscale OAuth client (Auth Keys: write, tag:ci)
+#   TS_OAUTH_SECRET         (copies live in Infisical: Openclaw/prod/services/tailscale)
+#   DATABASE_URL, POSTGRES_PASSWORD, EMAIL_VERIFICATION_KEY, MAILGUN_SENDING_KEY
+# Repository variables:
+#   PROD_SSH_KNOWN_HOSTS    prod-1's host key, listed under name and Tailscale IP (net-ssh
+#                           checks both): ssh-keyscan -t ed25519 prod-1 | grep -v '^#' |
+#                           sed 's/^prod-1 /prod-1,100.125.63.78 /'
+#   PRODUCTION_URL          e.g. https://pgsandbox.dev; verifies the deployed revision
+name: Deploy production
+
+on:
+  workflow_call:
+    secrets:
+      KAMAL_SSH_PRIVATE_KEY:
+        required: true
+      TS_OAUTH_CLIENT_ID:
+        required: true
+      TS_OAUTH_SECRET:
+        required: true
+      DATABASE_URL:
+        required: true
+      POSTGRES_PASSWORD:
+        required: true
+      EMAIL_VERIFICATION_KEY:
+        required: true
+      TURNSTILE_SITE_KEY:
+        required: true
+      TURNSTILE_SECRET_KEY:
+        required: true
+      MAILGUN_SENDING_KEY:
+        required: true
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Image name (ghcr requires lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: BUILD_REVISION=${{ github.sha }}
+          # Kamal refuses images without the service label.
+          labels: |
+            service=pgsandbox-cloud
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Join the tailnet
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: prod-1
+      - name: SSH key and pinned host key
+        env:
+          KEY: ${{ secrets.KAMAL_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ vars.PROD_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host prod-1\n  StrictHostKeyChecking yes\n' > ~/.ssh/config
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - run: gem install kamal -v 2.12.0 --no-document
+
+      - name: Deploy with Kamal
+        env:
+          KAMAL_REGISTRY_USERNAME: ${{ github.actor }}
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          EMAIL_VERIFICATION_KEY: ${{ secrets.EMAIL_VERIFICATION_KEY }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          MAILGUN_SENDING_KEY: ${{ secrets.MAILGUN_SENDING_KEY }}
+        run: |
+          # Boots Postgres the first time; skipped when it already exists.
+          kamal accessory boot all
+          kamal deploy --skip-push --version="$GITHUB_SHA"
+      - name: Release the deploy lock after a failed deploy
+        if: failure()
+        env:
+          KAMAL_REGISTRY_USERNAME: ${{ github.actor }}
+          KAMAL_REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          EMAIL_VERIFICATION_KEY: ${{ secrets.EMAIL_VERIFICATION_KEY }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          MAILGUN_SENDING_KEY: ${{ secrets.MAILGUN_SENDING_KEY }}
+        run: kamal lock release || true
+
+      - name: Verify deployed revision
+        if: vars.PRODUCTION_URL != ''
+        env:
+          EXPECTED_REVISION: ${{ github.sha }}
+          URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 10 \
+              --dump-header /tmp/health-headers --output /dev/null \
+              "${URL%/}/healthz" &&
+              tr -d '\r' < /tmp/health-headers | grep -Fxi "x-deployment-revision: ${EXPECTED_REVISION}"; then
+              echo "revision ${EXPECTED_REVISION} is live"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "deployed revision did not become live in time" >&2
+          exit 1

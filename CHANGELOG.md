@@ -1,0 +1,8 @@
+# Changelog
+
+## 2026-12-17
+
+- Omit embedded site metadata from article bodies; the app generates structured data.
+- Isolate the cold password verification test from concurrent login tests.
+- Publish runner and account guides.
+- Set up verified accounts, PostgreSQL guides and CI-gated Kamal delivery for PGSandbox.

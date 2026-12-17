@@ -1,0 +1,15 @@
+---
+description: Rules for pages, templates, styles and browser code
+globs: app/src/views/**, app/assets/**
+alwaysApply: false
+---
+
+Read `DESIGN.md` before changing how anything looks or reads.
+
+- HTML is written as Maud templates. Views take data and return `Markup`; they never query the database.
+- Style with the CSS variables at the top of `app/assets/style.css`. No literal colours, no inline styles.
+- Check every change in light and dark themes and with the keyboard alone.
+- Browser code is a small plain `.js` file in `app/assets/`. There is no build step; do not add one.
+- Pages must work without JavaScript.
+- Public pages use plain words for customers: no stack names or internal jargon.
+- Use `views::SITE_NAME` for the product name; do not hard-code it.

@@ -1,0 +1,65 @@
+# Kamal deployment: GitHub Actions → GHCR → prod-1 (Proxmox VM on pve-lab).
+#
+# CI (.github/workflows/deploy.yml) builds and pushes the image, then runs
+# `kamal deploy --skip-push --version=<sha>`. Secrets come from the
+# environment via .kamal/secrets; nothing secret lives in this file.
+#
+# prod-1 sits behind NAT on pve-lab (195.201.166.171), which forwards public
+# 80/443 to kamal-proxy (routing by host name, automatic TLS). SSH is reachable
+# only over Tailscale: CI joins the tailnet as tag:ci, which may reach prod-1:22.
+service: pgsandbox-cloud
+image: lvtd-llc/pgsandbox-cloud
+
+servers:
+  web:
+    hosts:
+      - prod-1
+
+ssh:
+  user: deploy
+
+registry:
+  server: ghcr.io
+  username:
+    - KAMAL_REGISTRY_USERNAME
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+proxy:
+  host: pgsandbox.dev
+  ssl: true
+  app_port: 3000
+  healthcheck:
+    path: /healthz
+    interval: 3
+    timeout: 5
+
+env:
+  clear:
+    SITE_URL: https://pgsandbox.dev
+    MAIL_FROM: PGSandbox <verify@mg.pgsandbox.dev>
+    MAILGUN_DOMAIN: mg.pgsandbox.dev
+  secret:
+    - DATABASE_URL
+    - EMAIL_VERIFICATION_KEY
+    - MAILGUN_SENDING_KEY
+    - TURNSTILE_SITE_KEY
+    - TURNSTILE_SECRET_KEY
+
+builder:
+  arch: amd64
+
+accessories:
+  # Reached by the app as pgsandbox-cloud-db:5432 on the kamal Docker network.
+  # Not published on any host port.
+  db:
+    image: postgres:18
+    host: prod-1
+    env:
+      clear:
+        POSTGRES_USER: pgsandbox
+        POSTGRES_DB: pgsandbox
+      secret:
+        - POSTGRES_PASSWORD
+    volumes:
+      - pgsandbox-cloud-db-data:/var/lib/postgresql

@@ -1,0 +1,19 @@
+---
+description: Project-wide rules for PGSandbox
+alwaysApply: true
+---
+
+Read `AGENTS.md` at the repository root before changing anything. It is the
+operating manual: rules, commands and what "done" means.
+
+For context beyond the rules:
+
+- `PRODUCT.md`: who the product is for and what it must do well
+- `VISION.md`: long-term direction and non-goals
+- `TECH.md`: the stack, supported commands and constraints
+- `STRUCTURE.md`: where code, tests and content live
+- `DESIGN.md`: colours, type, layout and interface patterns
+- `ANALYTICS.md`: events, naming and what is never collected
+
+Never add a JavaScript build step or a new dependency without need, never
+commit secrets, and ship a test with every change.
