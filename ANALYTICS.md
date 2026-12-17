@@ -66,3 +66,7 @@ name, when it fires and its properties.
    both what is sent and what is absent.
 3. Check that no property carries anything from "Never collected".
 4. Verify once against the real provider with a test account before relying on it.
+
+## Hosted database usage
+
+Count successful hosted sandbox creates by UTC day after the worker returns credentials. Includes clones and smoke runs, not template builds, rejected requests or self-hosted runs. Store no identifiers or payloads. Reporting is best effort: a database write failure logs a warning rather than withholding credentials.

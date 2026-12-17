@@ -94,12 +94,17 @@ async fn create(
     ApiUser(u): ApiUser,
     body: Result<Json<Sandbox>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiError> {
-    send(
+    let response = send(
         request(&s, u.id, Method::POST, "sandboxes")?
             .header(header::CONTENT_TYPE, "application/json")
             .body(payload(body)?),
     )
-    .await
+    .await?;
+    // Reporting errors must not discard one-time credentials or encourage retries.
+    if record_creation(&s.pool).await.is_err() {
+        tracing::warn!("Failed to count hosted database creation");
+    }
+    Ok(response)
 }
 /// Build a reusable snapshot from plain SQL.
 #[utoipa::path(post,path="/templates",request_body=Template,security(("api_key"=[])),responses((status=200,description="Snapshot ready")))]
@@ -191,4 +196,27 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<SharedState> {
         .routes(routes!(remove))
         .routes(routes!(drop_template))
         .routes(routes!(connect))
+}
+
+async fn record_creation(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO sandbox_counts (day, created) VALUES ((now() AT TIME ZONE 'UTC')::date, 1)
+         ON CONFLICT (day) DO UPDATE SET created = sandbox_counts.created + 1"
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[sqlx::test(migrations = "../migrations")]
+    async fn concurrent_creates_share_one_daily_count(pool: sqlx::PgPool) {
+        let (a, b) = tokio::join!(super::record_creation(&pool), super::record_creation(&pool));
+        a.unwrap();
+        b.unwrap();
+        let counts = sqlx::query!("SELECT created FROM sandbox_counts").fetch_all(&pool).await.unwrap();
+        assert_eq!(counts.len(), 1);
+        assert_eq!(counts[0].created, 2);
+    }
 }

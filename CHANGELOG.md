@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Count successful hosted database creates by UTC day without storing user or sandbox identifiers.
 - Launch the elephant logo, downloadable media kit, app icons and branded social previews.
 - Provision disposable Postgres clusters from account-owned snapshots over the authenticated API and tunnel connections over HTTPS.
 - Omit embedded site metadata from article bodies; the app generates structured data.
