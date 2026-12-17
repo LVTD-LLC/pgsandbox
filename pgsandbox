@@ -10,6 +10,7 @@ import secrets
 import shutil
 import subprocess
 import time
+import sys
 from urllib.parse import quote
 
 os.umask(0o077)
@@ -20,6 +21,21 @@ for directory in (root, runs, templates):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
         raise SystemExit("Require owner-only state directories")
+# The detached timer must never hold the global mutation lock while sleeping.
+if len(sys.argv) == 3 and sys.argv[1] == "_timer":
+    if not re.fullmatch("[0-9a-f]{20}", sys.argv[2]):
+        raise SystemExit(2)
+    deadline = runs/sys.argv[2]/"expires"
+    while True:
+        try:
+            remaining = int(deadline.read_text()) - time.time()
+        except FileNotFoundError:
+            raise SystemExit(0)
+        if remaining <= 0:
+            break
+        time.sleep(min(remaining, 30))
+    sys.argv[1:] = ["reap"]
+
 lock = (root/"lock").open("a")
 fcntl.flock(lock, fcntl.LOCK_EX)
 env = {k:v for k,v in os.environ.items() if not k.startswith("PG")}
@@ -100,6 +116,12 @@ def create(args):
         hba.write_text(rules)
         tool(path, "pg_ctl", "-D", path/"data", "reload")
         url = f"postgresql://sandbox:{password}@/postgres?host={quote(str(path),safe='')}&port=5432"
+        # No inherited CI secrets, descriptors or terminal. A periodic reap also
+        # covers a reboot or runner that terminates the whole process group.
+        subprocess.Popen([sys.executable, Path(__file__).resolve(), "_timer", path.name],
+                         env={"PGSANDBOX_HOME": str(root), "PATH": os.defpath},
+                         start_new_session=True, cwd="/", stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(json.dumps(dict(id=path.name, url=url, expires=expires)))
     except BaseException:
         discard(path)
