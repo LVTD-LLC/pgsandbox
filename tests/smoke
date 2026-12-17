@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+jq(){ python3 -c "import json,sys; print(json.load(sys.stdin)['${2#.}'])"; }
+export PGSANDBOX_HOME=$(mktemp -d)
+trap 'rm -rf "$PGSANDBOX_HOME"' EXIT
+echo 'create table orders(id int primary key);insert into orders values(42);' > "$PGSANDBOX_HOME/base.sql"
+./pgsandbox build orders "$PGSANDBOX_HOME/base.sql" --extension pgcrypto
+a=$(./pgsandbox create orders)
+b=$(./pgsandbox create orders)
+trap './pgsandbox delete "$(jq -r .id <<<"$a")"; ./pgsandbox delete "$(jq -r .id <<<"$b")"; rm -rf "$PGSANDBOX_HOME"' EXIT
+query(){ psql "$(jq -r .url <<<"$1")" -XAt -v ON_ERROR_STOP=1 -c "$2"; }
+test "$(query "$a" 'select * from orders')" = 42
+query "$a" 'truncate orders'
+test "$(query "$b" 'select * from orders')" = 42
+test "$(query "$b" 'show is_superuser')" = off
+test "$(query "$b" "select count(*) from pg_extension where extname='pgcrypto'")" = 1
+if query "$a" 'create role escalated superuser' 2>/dev/null; then exit 1;fi
+if ./pgsandbox create ../orders 2>/dev/null;then exit 1;fi
+id=$(jq -r .id <<<"$a")
+echo 1 > "$PGSANDBOX_HOME/runs/$id/expires"
+./pgsandbox reap
+test ! -d "$PGSANDBOX_HOME/runs/$id"
+test "$(query "$b" 'select * from orders')" = 42

@@ -1,39 +1,20 @@
 name: CI
-
 on:
   pull_request:
   push:
-    branches:
-      - main
-
+    branches: [main]
+permissions:
+  contents: read
 jobs:
-  test:
+  smoke:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        version: [16, 17, 18]
     steps:
-      - uses: actions/checkout@v6.0.2
-      - uses: actions/setup-node@v6.4.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            site/package-lock.json
-      - uses: dtolnay/rust-toolchain@1.91.1
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: python3 -m unittest discover -s scripts -p "test_indexnow.py"
-      - run: npm ci
-      - run: cargo fmt -- --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
-      - run: npm run site:check-changelog
-      - run: npm run site:check-blog-content
-      - run: npm --prefix site ci --include=dev
-      - run: npm run site:build
-      - run: python3 scripts/submit_indexnow.py --dry-run
-      - run: npm run site:check-production-urls
-      - run: npm run site:check-blog-tables
-      - run: npm run site:check-routing
+      - uses: actions/checkout@v6
+      - run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src postgres:${{ matrix.version }}-bookworm bash -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends python3
+            exec gosu postgres env PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin bash tests/smoke'
