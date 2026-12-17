@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Single-operator PostgreSQL snapshot runner. Inputs are trusted project files."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import time
+from urllib.parse import quote
+
+os.umask(0o077)
+root = Path(os.environ.get("PGSANDBOX_HOME", Path.home()/".pgsandbox")).resolve()
+runs = root/"runs"
+templates = root/"templates"
+for directory in (root, runs, templates):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
+        raise SystemExit("Require owner-only state directories")
+lock = (root/"lock").open("a")
+fcntl.flock(lock, fcntl.LOCK_EX)
+env = {k:v for k,v in os.environ.items() if not k.startswith("PG")}
+env["LC_ALL"] = "C"
+
+
+def tool(path, command, *args, data=None):
+    binary = (path/"bin").read_text().strip()
+    subprocess.run([str(Path(binary)/command), *args], input=data, text=True,
+                   check=True, stdout=subprocess.DEVNULL, env=env, close_fds=True)
+
+
+def stop(path):
+    if (path/"data/postmaster.pid").exists():
+        tool(path, "pg_ctl", "-D", path/"data", "-m", "fast", "-w", "stop")
+
+
+def discard(path):
+    if path.exists():
+        stop(path)
+        shutil.rmtree(path)
+
+
+def start(path):
+    if len(os.fsencode(path)) > 86 or not re.fullmatch(r"[/a-zA-Z0-9._-]+", str(path)):
+        raise SystemExit("Choose a short, simple PGSANDBOX_HOME")
+    tool(path, "pg_ctl", "-D", path/"data", "-l", path/"log", "-o",
+         f"-c listen_addresses= -k {path} -c unix_socket_permissions=0700", "-w", "start")
+
+
+def sql(path, statement):
+    tool(path, "psql", "-h", path, "-p", "5432", "-U", "postgres", "-d", "postgres",
+         "-X", "-v", "ON_ERROR_STOP=1", "-f", "-", data=statement)
+
+
+def build(args):
+    target = templates/args.name
+    if target.exists():
+        raise SystemExit("Template exists; use a new version name")
+    path = templates/(".building-"+args.name)
+    discard(path)
+    path.mkdir()
+    try:
+        binary = Path(args.bindir).resolve()
+        (path/"bin").write_text(str(binary))
+        tool(path, "initdb", "-D", path/"data", "-U", "postgres", "-A", "trust",
+             "--encoding=UTF8", "--no-locale")
+        start(path)
+        sql(path, "CREATE ROLE sandbox LOGIN; ALTER DATABASE postgres OWNER TO sandbox;")
+        for ext in args.extension:
+            sql(path, f'CREATE EXTENSION "{ext}";')
+        for script in args.files:
+            sql(path, "SET ROLE sandbox;\n"+script.read_text())
+        stop(path)
+        (path/"log").unlink()
+        path.rename(target)
+    except BaseException:
+        discard(path)
+        raise
+
+
+def create(args):
+    source = templates/args.name
+    if not source.is_dir():
+        raise SystemExit("Unknown template")
+    path = runs/secrets.token_hex(10)
+    path.mkdir()
+    try:
+        expires = int(time.time()) + args.ttl
+        (path/"expires").write_text(str(expires))
+        subprocess.run(["cp", "-a", "--reflink=auto", str(source)+"/.", path], check=True)
+        password = secrets.token_hex(24)
+        hba = path/"data/pg_hba.conf"
+        rules = "local postgres sandbox scram-sha-256\n"
+        hba.write_text("local postgres postgres trust\n"+rules)
+        start(path)
+        sql(path, f"SET password_encryption='scram-sha-256'; ALTER ROLE sandbox PASSWORD '{password}';")
+        hba.write_text(rules)
+        tool(path, "pg_ctl", "-D", path/"data", "reload")
+        url = f"postgresql://sandbox:{password}@/postgres?host={quote(str(path),safe='')}&port=5432"
+        print(json.dumps(dict(id=path.name, url=url, expires=expires)))
+    except BaseException:
+        discard(path)
+        raise
+
+
+def reap():
+    failed = False
+    for path in runs.iterdir():
+        if re.fullmatch("[0-9a-f]{20}", path.name):
+            try:
+                if not (path/"expires").exists() or int((path/"expires").read_text()) <= time.time():
+                    discard(path)
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                failed = True
+    if failed:
+        raise SystemExit("Cleanup incomplete; inspect expired runs")
+
+
+parser = argparse.ArgumentParser()
+commands = parser.add_subparsers(dest="command", required=True)
+build_cmd = commands.add_parser("build")
+build_cmd.add_argument("--bindir", default=os.environ.get("PGBIN", "/usr/lib/postgresql/17/bin"))
+build_cmd.add_argument("--extension", action="append", default=[], choices=["pgcrypto","citext","hstore","uuid-ossp"])
+create_cmd = commands.add_parser("create")
+create_cmd.add_argument("--ttl", type=int, default=10800)
+for cmd in (build_cmd, create_cmd):
+    cmd.add_argument("name")
+build_cmd.add_argument("files", nargs="*", type=Path)
+commands.add_parser("delete").add_argument("id")
+commands.add_parser("reap")
+args = parser.parse_args()
+if hasattr(args, "name") and not re.fullmatch("[a-z][a-z0-9_-]{0,39}", args.name):
+    parser.error("Invalid template name")
+if args.command == "build":
+    build(args)
+elif args.command == "create":
+    if not 1 <= args.ttl <= 10800:
+        parser.error("TTL must be between 1 and 10800 seconds")
+    create(args)
+elif args.command == "delete":
+    if not re.fullmatch("[0-9a-f]{20}", args.id):
+        parser.error("Invalid run id")
+    discard(runs/args.id)
+else:
+    reap()
