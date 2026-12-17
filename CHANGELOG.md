@@ -2,6 +2,7 @@
 
 ## 2026-12-17
 
+- Provision disposable Postgres clusters from account-owned snapshots over the authenticated API and tunnel connections over HTTPS.
 - Omit embedded site metadata from article bodies; the app generates structured data.
 - Isolate the cold password verification test from concurrent login tests.
 - Publish runner and account guides.

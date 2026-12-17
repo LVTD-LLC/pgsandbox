@@ -54,6 +54,7 @@ app/                 The product. Edit freely.
   src/avatars.rs       optional profile pictures: the example of file storage (crates/core storage)
   src/admin.rs         admin authorization, operator role commands, paginated account overview
   src/api_keys.rs      optional personal API keys: the `api_keys` table, creation, revocation, bearer lookup
+  src/api/managed.rs   account-scoped hosted databases and WebSocket transport
   src/api.rs           optional JSON API at /api/v1: ApiUser extractor, JSON errors, shared endpoints,
                        generated OpenAPI document (/openapi.json and /api/v1/openapi.json) and Swagger UI (/api/v1/docs)
   src/mcp.rs           optional MCP server at /mcp: your tools; protocol in crates/core/src/mcp.rs

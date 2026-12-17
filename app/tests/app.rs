@@ -1613,6 +1613,10 @@ async fn api_routes_and_settings_panel_follow_the_feature(pool: PgPool) {
     assert_eq!(status, if enabled { StatusCode::UNAUTHORIZED } else { StatusCode::NOT_FOUND });
     assert_eq!(headers.contains_key(header::WWW_AUTHENTICATE), enabled);
     // A browser session is never an API credential, and the API never redirects.
+    for path in ["/api/v1/sandboxes", "/api/v1/templates"] {
+        let status = send(&app, get(path, Some(&cookie))).await.0;
+        assert_eq!(status, if enabled { StatusCode::UNAUTHORIZED } else { StatusCode::NOT_FOUND });
+    }
     let (status, headers, _) = send(&app, get("/api/v1/me", Some(&cookie))).await;
     assert_eq!(status, if enabled { StatusCode::UNAUTHORIZED } else { StatusCode::NOT_FOUND });
     assert!(!headers.contains_key(header::LOCATION));
@@ -1656,6 +1660,7 @@ async fn api_keys_are_created_shown_once_limited_and_revoked(pool: PgPool) {
     assert!(!send(&app, get("/settings", Some(&cookie))).await.2.contains(&token));
 
     // The key authenticates the API, records its use, and never acts as a cookie.
+    assert_eq!(send(&app, bearer("/api/v1/sandboxes", Some(&token))).await.0, StatusCode::SERVICE_UNAVAILABLE);
     let (status, headers, body) = send(&app, bearer("/api/v1/me", Some(&token))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");

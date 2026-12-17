@@ -26,7 +26,7 @@ github = ["social-login", "reqwest/json"]
 # Internal: the provider-neutral sign-in module both of the above share.
 social-login = ["auth"]
 # The JSON API documents itself: OpenAPI at /api/v1/openapi.json, Swagger UI at /api/v1/docs.
-api = ["auth", "dep:utoipa", "dep:utoipa-axum"]
+api = ["auth", "dep:utoipa", "dep:utoipa-axum", "dep:hyper", "dep:hyper-util", "tokio/io-util"]
 # The MCP server authenticates with the API feature's keys.
 mcp = ["api"]
 # File uploads to an S3-compatible bucket or the local disk (app_core::storage),
@@ -71,6 +71,8 @@ app-auth.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 axum.workspace = true
+hyper = { version = "1", optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 dotenvy.workspace = true
 maud.workspace = true
 pulldown-cmark = { workspace = true, optional = true }

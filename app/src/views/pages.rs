@@ -17,7 +17,7 @@ pub fn home() -> Markup {
                     (contact_button())
                 }
             }
-            p { "Self-hosting is available now. Hosted database provisioning is not yet available." }
+            p { "Run locally or use the hosted API. Hosted databases expire after three hours." }
         }
         section class="screen" {
             h2 class="screen-title" { "Start with known data." }
@@ -42,7 +42,7 @@ pub fn dashboard(user: &User) -> Markup {
     html! {
         section class="page" {
             h1 { "Dashboard" }
-            p { "Hosted database provisioning is not yet available. " a href="/docs/getting-started" { "Start a local sandbox" } }
+            p { "Create an API key in Settings. " a href="/docs/api" { "Start a hosted sandbox" } }
             @if billing_enabled { a class="btn" href="/billing" { "Billing" } }
             p class="lede" { "You're signed in as " strong { (user.email) } "." }
             div class="panel" {

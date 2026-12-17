@@ -1,11 +1,43 @@
 +++
-title = "Account API"
+title = "Hosted databases"
 slug = "api"
-description = "Use a personal API key to check your account."
+description = "Create hosted Postgres databases for CI jobs and agents."
 section = "developer-tools"
 order = 5
 +++
 
 ## Authenticate
 
-Create a key in [Settings](/settings) and store it as a CI secret. Send it as a bearer token to `GET https://pgsandbox.dev/api/v1/me`. Revoke unused keys. See the [API reference](/api/v1/docs). Database creation is currently available only through the [local runner](/docs/getting-started).
+Create a key in [Settings](/settings) and store it as a CI secret. Send it as a bearer token to `GET https://pgsandbox.dev/api/v1/me`. Revoke unused keys. See the [API reference](/api/v1/docs).
+
+## Run a test
+
+Install uv and check out the [open-source runner](https://github.com/LVTD-LLC/pgsandbox). Set PGSANDBOX_API_KEY in your CI secret store. From the runner directory:
+
+```bash
+./pg-cloud -- psql -c 'select version()'
+```
+
+The wrapper provisions a database, sets DATABASE_URL and standard libpq variables for your command, then requests deletion. It bridges a private loopback port to the worker using an authenticated WebSocket over HTTPS. Keep the wrapper running while your command uses the database. No public database port or SSH key is needed.
+
+## Reuse a template
+
+Submit plain SQL, not psql commands or customer data. A template is private to your account. Use a new name for each version.
+
+```bash
+jq -n --rawfile sql fixtures.sql '{name:"orders-v1",version:17,extensions:["pgcrypto"],sql:$sql}' |
+  curl -fsS https://pgsandbox.dev/api/v1/templates \
+    -H "Authorization: Bearer $PGSANDBOX_API_KEY" \
+    -H 'Content-Type: application/json' --data-binary @-
+./pg-cloud --template orders-v1 -- npm test
+```
+
+## API contract
+
+Send JSON to POST /api/v1/sandboxes. Use an empty object for PostgreSQL 16, specify version 16, 17 or 18 and an extensions array, or specify a template name in the template field. Set ttl_seconds from 1 to 10800 (default 10800). The response contains id, expires_at (Unix seconds), version, user, database, a one-time password and connect_path. Never log the response. Connect with a bearer-authenticated WebSocket at that path and send raw PostgreSQL bytes in binary frames, using SCRAM authentication inside the encrypted tunnel.
+
+GET /api/v1/sandboxes and GET /api/v1/templates list your resources. DELETE /api/v1/sandboxes/{id} and DELETE /api/v1/templates/{name} remove them. Names start with a lowercase letter followed by lowercase letters, digits, underscores or hyphens, up to 48 characters.
+
+## Beta limits
+
+Three live databases and five stored templates per account. Requests must fit in 1 MiB. Supported extensions: pgcrypto, uuid-ossp, hstore, citext, pg_trgm and btree_gist. A cluster has 320 MiB of temporary storage including Postgres itself. Templates persist until deleted. Running databases are disposable and may be lost on maintenance. Retry HTTP 429 with backoff or free capacity. Use synthetic data only.

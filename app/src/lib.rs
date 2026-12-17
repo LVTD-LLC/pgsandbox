@@ -80,6 +80,8 @@ pub struct Assets;
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../migrations");
 
 pub struct AppState {
+    #[cfg(feature = "api")]
+    pub managed: Option<api::managed::Config>,
     /// Script-safe JSON-LD for public pages, prepared at startup.
     pub structured_data: std::collections::HashMap<String, maud::Markup>,
     pub cfg: Config,
@@ -265,6 +267,8 @@ pub fn build_configured(
     #[cfg(feature = "api")]
     let oauth_server = oauth_server::server(&cfg.site_url);
     let mut state = AppState {
+        #[cfg(feature = "api")]
+        managed: None,
         structured_data: Default::default(),
         cfg,
         #[cfg(feature = "posthog")]

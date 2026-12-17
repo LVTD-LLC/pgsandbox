@@ -145,6 +145,10 @@ async fn run(
     {
         let email = app::verification::Client::from_env(&state.cfg.site_url)?;
         std::sync::Arc::get_mut(&mut state).expect("unique state").email = Some(email);
+        #[cfg(feature = "api")]
+        {
+            std::sync::Arc::get_mut(&mut state).expect("unique state").managed = app::api::managed::Config::from_env()?;
+        }
         let turnstile = app::turnstile::Client::from_env()?;
         std::sync::Arc::get_mut(&mut state).expect("unique state").turnstile = turnstile;
     }

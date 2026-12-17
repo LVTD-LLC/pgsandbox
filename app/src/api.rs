@@ -19,6 +19,7 @@
 //! (`/api/v1/docs`) are generated from those annotations and types, so a
 //! new endpoint is documented the moment it is registered.
 
+pub mod managed;
 use crate::{AppError, SharedState, api_keys};
 use app_auth::User;
 use axum::Router;
@@ -51,7 +52,7 @@ pub fn router() -> Router<SharedState> {
 /// a route added with plain `.route` is served but missing from the
 /// OpenAPI document. Handlers sharing a path go in the same `routes!`.
 fn documented_routes() -> OpenApiRouter<SharedState> {
-    OpenApiRouter::new().routes(routes!(info)).routes(routes!(me))
+    OpenApiRouter::new().routes(routes!(info)).routes(routes!(me)).merge(managed::routes())
 }
 
 // ---------------------------------------------------------------------------
@@ -347,7 +348,20 @@ mod tests {
         }
         operations.sort();
         // Add your endpoints here when you register them in `documented_routes`.
-        assert_eq!(operations, ["GET /api/v1", "GET /api/v1/me"]);
+        assert_eq!(
+            operations,
+            [
+                "DELETE /api/v1/sandboxes/{id}",
+                "DELETE /api/v1/templates/{name}",
+                "GET /api/v1",
+                "GET /api/v1/me",
+                "GET /api/v1/sandboxes",
+                "GET /api/v1/sandboxes/{id}/connect",
+                "GET /api/v1/templates",
+                "POST /api/v1/sandboxes",
+                "POST /api/v1/templates"
+            ]
+        );
         assert_eq!(document["components"]["securitySchemes"][BEARER]["scheme"], "bearer");
         let schemas = &document["components"]["schemas"];
         let mut account = schemas["Account"]["properties"].as_object().unwrap().keys().collect::<Vec<_>>();
