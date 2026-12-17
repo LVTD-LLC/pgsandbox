@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Run a trusted CI command against a fresh database on a dedicated SSH worker."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from urllib.parse import parse_qs, quote, urlsplit
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--ttl", type=int, default=10800)
+parser.add_argument("worker", help="SSH config alias")
+parser.add_argument("template")
+parser.add_argument("command", nargs=argparse.REMAINDER)
+args = parser.parse_args()
+if not args.command or not 1 <= args.ttl <= 10800:
+    parser.error("Provide a command and TTL from 1 to 10800 seconds")
+if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", args.worker):
+    parser.error("Use a trusted SSH config alias")
+if not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", args.template):
+    parser.error("Invalid template name")
+
+ssh = ["ssh", "-T", "-a", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
+       "-oConnectTimeout=10", "-oControlPath=none", "-oServerAliveInterval=15"]
+runner = ssh + [args.worker, "bin/pgsandbox"]
+reply = subprocess.check_output(runner + ["create", args.template, "--ttl", str(args.ttl)],
+                                stdin=subprocess.DEVNULL, timeout=120)
+run = json.loads(reply)
+if not re.fullmatch("[0-9a-f]{20}", run["id"]):
+    raise SystemExit("Unexpected run ID")
+try:
+    url = urlsplit(run["url"])
+    remote = parse_qs(url.query)["host"][0]
+    if not re.fullmatch(r"/[a-zA-Z0-9_./-]+/runs/"+run["id"], remote):
+        raise SystemExit("Unexpected socket path")
+    with tempfile.TemporaryDirectory(dir="/tmp") as local:
+        socket = Path(local)/".s.PGSQL.5432"
+        forward = f"{socket}:{remote}/{socket.name}"
+        with subprocess.Popen(ssh + ["-N", "-oExitOnForwardFailure=yes", "-L", forward,
+                                     args.worker], stdin=subprocess.DEVNULL) as tunnel:
+            try:
+                deadline = time.monotonic() + 20
+                while not socket.is_socket():
+                    if tunnel.poll() is not None or time.monotonic() >= deadline:
+                        raise SystemExit("SSH socket forwarding failed")
+                    time.sleep(.025)
+                dsn = url._replace(query="host="+quote(local, safe="")+"&port=5432").geturl()
+                result = subprocess.run(args.command, env=dict(os.environ, DATABASE_URL=dsn))
+                raise SystemExit(result.returncode)
+            finally:
+                tunnel.terminate()
+finally:
+    subprocess.run(runner + ["delete", run["id"]], stdin=subprocess.DEVNULL,
+                   check=True, timeout=60)

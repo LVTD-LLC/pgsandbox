@@ -24,3 +24,13 @@ The example uses jq. For application-managed migrations, export schema and synth
 Runs have an independent cluster, a private Unix socket, a random SCRAM password and a non-superuser owner. No TCP listener. Expiration defaults to three hours; shorten with `--ttl SECONDS`. A detached timer stops each expired run and frees storage. Install the cron fallback as well for restarts or interrupted timers. Templates persist. For a custom PGSANDBOX_HOME, give cron the same absolute directory.
 
 Run `bash tests/smoke` for the two-copy isolation and cleanup check. PostgreSQL articles are in [blog](blog).
+
+## Use a dedicated remote worker
+
+On a disposable Linux worker that only your trusted team uses, install the executable at `~/bin/pgsandbox` and build a template under that account with the default state directory. Set up a pinned host key and a dedicated SSH alias (here, `db-worker`) on your CI runner. OpenSSH must permit Unix socket forwarding. No public PostgreSQL port is required.
+
+```sh
+./pg-run --ttl 900 db-worker orders-v1 npm test
+```
+
+The child inherits a libpq-compatible DATABASE_URL through an owner-only local Unix socket. The wrapper closes the tunnel and requests deletion even when tests fail. The server timer covers abrupt disconnects. TTL limits database lifetime, not command runtime. Do not share worker SSH credentials with untrusted PRs or agents: they grant shell access. Run the wrapper from trusted CI, not a fork. This is self-hosting, not a shared tenant service.

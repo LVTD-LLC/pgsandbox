@@ -16,5 +16,6 @@ jobs:
       - run: |
           docker run --rm -v "$PWD:/src:ro" -w /src postgres:${{ matrix.version }}-bookworm bash -ec '
             apt-get update -qq
-            apt-get install -y --no-install-recommends python3
+            apt-get install -y --no-install-recommends python3 openssh-server
+            bash tests/remote
             exec gosu postgres env PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin bash tests/smoke'
