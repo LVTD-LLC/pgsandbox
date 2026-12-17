@@ -6,9 +6,9 @@
   --fg-muted: #78716c;
   --border: #e7e5e4;
   --border-strong: #d6d3d1;
-  --accent: #b7410e;
+  --accent: #007562;
   --accent-fg: #ffffff;
-  --accent-soft: #fdf1ea;
+  --accent-soft: #e4faf3;
   --card: #ffffff;
   --shadow: 0 1px 2px rgba(0,0,0,.04);
   --radius: 12px;
@@ -23,9 +23,9 @@
   --fg-muted: #a8a29e;
   --border: #292524;
   --border-strong: #3f3a37;
-  --accent: #e8794a;
+  --accent: #5af2c2;
   --accent-fg: #0c0a09;
-  --accent-soft: #2a1a12;
+  --accent-soft: #103932;
   --card: #141211;
   --shadow: none;
   color-scheme: dark;
@@ -65,7 +65,7 @@ code { font-family: var(--mono); font-size: 13px; }
 .header-inner { display: flex; align-items: center; gap: 24px; height: 56px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
 .brand:hover { text-decoration: none; }
-.brand-icon { display: inline-flex; flex: none; width: 20px; height: 20px; color: var(--accent); }
+.brand-icon { display: inline-flex; flex: none; width: 30px; height: 30px; color: var(--accent); }
 .brand-icon svg { width: 100%; height: 100%; }
 .header-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .header-actions form { display: contents; }
@@ -126,7 +126,7 @@ code { font-family: var(--mono); font-size: 13px; }
 
 /* Blog */
 .nav-link { font-size: 14px; font-weight: 500; }
-.footer-inner nav { display: flex; gap: 20px; }
+.footer-inner nav { display: flex; flex-wrap: wrap; gap: 20px; }
 .blog { max-width: 720px; margin: 0 auto; }
 .blog-heading { margin-bottom: 40px; }
 .blog-heading h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.15; letter-spacing: -0.025em; text-wrap: balance; }
@@ -332,3 +332,13 @@ img.account-avatar { object-fit: cover; }
   .settings-toc ul { flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .settings-toc a { padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; }
 }
+
+.kit { --ink: #072932; --paper: #edfff9; }
+.kit h2 { margin: 48px 0 10px; }
+.kit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 24px; margin: 24px 0; }
+.kit-grid img { display: block; width: 100%; border-radius: var(--radius); margin-bottom: 10px; }
+.kit-frame { display: grid; place-items: center; padding: 28px; margin-bottom: 10px; border-radius: var(--radius); }
+.kit-frame img { height: 100px; object-fit: contain; margin: 0; border-radius: 0; }
+.kit-frame.paper { background: var(--paper); }
+.kit-frame.ink { background: var(--ink); }
+.kit-grid a { color: var(--accent); }

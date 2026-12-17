@@ -32,6 +32,7 @@ pub fn content_type(path: &str) -> &'static str {
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
+        Some("zip") => "application/zip",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
         Some("json" | "webmanifest") => "application/json",

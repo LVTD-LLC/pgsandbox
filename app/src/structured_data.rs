@@ -49,7 +49,11 @@ pub fn build(state: &AppState) -> HashMap<String, Markup> {
     let organization = json!({"@type": "Organization", "name": views::legal::COMPANY,
         "email": views::legal::CONTACT_EMAIL, "founder": {"@type": "Person", "name": views::company::FOUNDER}});
     for &(path, title, description) in views::company::PAGES {
-        let kind = if path == "/about" { "AboutPage" } else { "ContactPage" };
+        let kind = match path {
+            "/about" => "AboutPage",
+            "/contact" => "ContactPage",
+            _ => "CollectionPage",
+        };
         add(path, kind, title, description, json!({"mainEntity": organization}));
     }
     #[cfg(feature = "blog")]

@@ -139,8 +139,7 @@ your host's settings in production.
    `app/assets/favicon.svg`. [DESIGN.md](DESIGN.md) describes the visual language.
 3. **Fill in the legal pages.** Company name, contact address and governing law
    are constants in `app/src/views/legal.rs`.
-4. **Refresh the link preview.** Edit `app/og-image/og.html` and run
-   `sh app/og-image/render.sh` to redraw `app/assets/og-image.png`.
+4. **Refresh the media kit.** Follow the commands in `app/og-image/build.cjs`.
 5. **Describe your product for your AI tools.** See the next section.
 
 ## 🤖 Working with AI agents

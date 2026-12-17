@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// Card colors as `0xRRGGBB`; match them to your brand.
-pub const THEME: Theme = Theme::DARK;
+pub const THEME: Theme = Theme { background: 0x072932, text: 0xedfff9, muted: 0xb4d5d1, accent: 0x5af2c2 };
 
 /// One page's card, keyed by the page path.
 struct Image {
@@ -118,9 +118,16 @@ fn render_all(pages: Vec<Page>) -> Result<Cards> {
 fn render(page: &Page) -> Result<(String, Image)> {
     let card =
         Card { site_name: SITE_NAME, label: &page.label, title: &page.title, description: Some(&page.description) };
-    let png = app_core::og::render(&card, &THEME)?;
+    let (png, alt) = if page.path == "/" {
+        (include_bytes!("../assets/og-image.png").to_vec(), crate::views::OG_IMAGE_ALT.to_owned())
+    } else {
+        (
+            app_core::og::render_with_logo(&card, &THEME, Some(include_bytes!("../assets/kit/card-mark.png")))?,
+            page.title.clone(),
+        )
+    };
     let version = Sha256::digest(&png)[..6].iter().map(|b| format!("{b:02x}")).collect();
-    let image = Image { png: png.into(), version, alt: page.title.clone() };
+    let image = Image { png: png.into(), version, alt };
     Ok((page.path.clone(), image))
 }
 

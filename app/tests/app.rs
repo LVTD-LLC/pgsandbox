@@ -2890,3 +2890,24 @@ async fn rejected_passkey_assertions_leave_sessions_and_credential_state_unchang
         Some(2)
     );
 }
+
+#[sqlx::test(migrations = "../migrations")]
+async fn media_kit_downloads(pool: PgPool) {
+    let app = app(pool);
+    let (status, headers, _) = send(&app, get("/favicon.ico", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/x-icon");
+    let (status, _, html) = send(&app, get("/media-kit", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    for (path, mime) in [
+        ("pgsandbox-media.zip", "application/zip"),
+        ("kit/logo-dark.svg", "image/svg+xml"),
+        ("kit/x-cover.png", "image/png"),
+    ] {
+        let url = format!("/assets/{path}?v=");
+        assert!(html.contains(&url));
+        let (status, headers, _) = send(&app, get(&format!("/assets/{path}"), None)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], mime);
+    }
+}

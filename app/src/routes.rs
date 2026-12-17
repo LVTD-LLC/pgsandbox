@@ -59,10 +59,20 @@ pub fn router(state: SharedState) -> Router {
         .route("/sitemap.xml", get(sitemap))
         .route("/robots.txt", get(robots))
         .route("/about", public_page(&state, about))
+        .route("/media-kit", public_page(&state, media_kit))
         .route("/contact", public_page(&state, contact))
         .route("/terms", public_page(&state, terms))
         .route("/privacy", public_page(&state, privacy))
         .route("/healthz", get(healthz))
+        .route(
+            "/favicon.ico",
+            get(|| async {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "image/x-icon")],
+                    include_bytes!("../assets/kit/favicon.ico").as_slice(),
+                )
+            }),
+        )
         .route("/assets/{*path}", get(assets::serve))
         .fallback(not_found);
     #[cfg(feature = "auth")]
@@ -801,4 +811,9 @@ async fn stripe_webhook(
     let signature = headers.get("stripe-signature").and_then(|v| v.to_str().ok()).unwrap_or_default();
     crate::billing::webhook(&state.pool, stripe, signature, &body).await?;
     Ok(StatusCode::OK)
+}
+
+fn media_kit(state: &SharedState, user: Option<&User>) -> Markup {
+    let page = Page { title: "Media kit", path: "/media-kit", user, body: views::company::media_kit(state) };
+    views::layout(state, page)
 }

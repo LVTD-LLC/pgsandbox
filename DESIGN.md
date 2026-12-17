@@ -22,9 +22,9 @@ check every change in light and dark.
 
 | Variable | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--accent` | `#b7410e` | `#e8794a` | The brand colour: primary buttons, links in prose, focus rings, the logo |
+| `--accent` | `#007562` | `#5af2c2` | The brand colour: primary buttons, links in prose, focus rings, the logo |
 | `--accent-fg` | chosen for contrast | chosen for contrast | Text on an accent background |
-| `--accent-soft` | `#fdf1ea` | `#2a1a12` | Tinted background behind accent-coloured text: badges, alerts, the active navigation item |
+| `--accent-soft` | `#e4faf3` | `#103932` | Tinted background behind accent-coloured text: badges, alerts, the active navigation item |
 | `--bg` | `#ffffff` | `#0c0a09` | Page background |
 | `--bg-soft` | `#fafaf9` | `#141211` | Hover states, table headers, quiet panels |
 | `--card` | `#ffffff` | `#141211` | Cards, inputs and buttons |
@@ -45,7 +45,7 @@ Generated link-preview cards take their colours from `THEME` in
 | --- | --- |
 | `app/assets/logo.svg` | Inline beside the product name in the navigation bar. Square. `currentColor` follows the accent in both themes. |
 | `app/assets/favicon.svg` | The browser tab and the top of the README |
-| `app/assets/og-image.png` | The default link-preview image, 1200 × 630. Source: `app/og-image/og.html` |
+| `app/assets/og-image.png` | The default link-preview image, 1200 × 630. Source: `app/og-image/build.cjs` |
 
 ## Type
 

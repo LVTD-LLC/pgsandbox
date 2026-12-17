@@ -30,7 +30,7 @@ pub const HOME_TITLE: &str = "Disposable PostgreSQL for CI and agents";
 pub const SITE_DESCRIPTION: &str =
     "Build a PostgreSQL template once. Start each test run from a clean copy of your schema and fixtures.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
-const OG_IMAGE_ALT: &str = "Disposable PostgreSQL for CI and agents.";
+pub const OG_IMAGE_ALT: &str = "PGSandbox: Fresh Postgres for every test. A mint elephant with a database for an ear.";
 
 /// `08 Oct 2026`, for account and key listings.
 pub fn short_date(t: time::OffsetDateTime) -> String {
@@ -109,6 +109,8 @@ pub fn layout_with_metadata(
                     link rel="alternate" type="application/rss+xml" title={ (SITE_NAME) " Blog" } href="/blog/rss.xml";
                 }
                 link rel="icon" href=(state.asset_url("favicon.svg")) type="image/svg+xml";
+                link rel="icon" sizes="32x32" type="image/png" href=(state.asset_url("kit/icon-32.png"));
+                link rel="apple-touch-icon" href=(state.asset_url("kit/icon-180.png"));
                 link rel="stylesheet" href=(state.asset_url("style.css"));
                 // Apply the saved theme before first paint to avoid a flash.
                 script { (PreEscaped(THEME_BOOT)) }
@@ -132,6 +134,7 @@ pub fn layout_with_metadata(
                                 a class="muted" href="/blog/rss.xml" { "RSS" }
                             }
                             a class="muted" href="/about" { "About" }
+                            a class="muted" href="/media-kit" { "Media kit" }
                             a class="muted" href="/contact" { "Contact" }
                             a class="muted" href="/terms" { "Terms" }
                             a class="muted" href="/privacy" { "Privacy" }

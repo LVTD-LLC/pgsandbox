@@ -20,6 +20,8 @@ pub fn swagger(state: &AppState, spec_url: &str) -> Markup {
                 meta name="robots" content="noindex";
                 title { "API reference · " (super::SITE_NAME) }
                 link rel="icon" href=(state.asset_url("favicon.svg")) type="image/svg+xml";
+                link rel="icon" sizes="32x32" type="image/png" href=(state.asset_url("kit/icon-32.png"));
+                link rel="apple-touch-icon" href=(state.asset_url("kit/icon-180.png"));
                 link rel="stylesheet" href={ (SWAGGER_UI) "/swagger-ui.css" } integrity=(CSS_INTEGRITY) crossorigin="anonymous";
             }
             body {

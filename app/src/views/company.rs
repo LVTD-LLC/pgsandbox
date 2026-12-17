@@ -23,8 +23,9 @@ pub const PAGES: &[(&str, &str, &str)] = &[
         "Contact",
         "Contact us by email for questions, account help, billing, privacy requests, security reports and partnerships.",
     ),
+    ("/media-kit", "Media kit", "Download PGSandbox logos, icons, covers and social graphics in SVG and PNG."),
 ];
-pub const PATHS: [&str; 2] = [PAGES[0].0, PAGES[1].0];
+pub const PATHS: [&str; 3] = [PAGES[0].0, PAGES[1].0, PAGES[2].0];
 
 fn email_link() -> Markup {
     html! { a href={ "mailto:" (CONTACT_EMAIL) } { (CONTACT_EMAIL) } }
@@ -113,6 +114,48 @@ pub fn contact() -> Markup {
                 p {
                     "The " a href="/terms" { "terms of service" } " and " a href="/privacy" { "privacy policy" }
                     " explain how " (SITE_NAME) " works and how we handle your data."
+                }
+            }
+        }
+    }
+}
+
+pub fn media_kit(state: &crate::AppState) -> Markup {
+    html! {
+        section class="page kit" {
+            h1 { (SITE_NAME) " media kit" }
+            p class="lede" { "Start each test with a fresh Postgres database cloned from your template." }
+            a class="btn btn-primary btn-lg" href=(state.asset_url("pgsandbox-media.zip")) download { "Download all assets (ZIP)" }
+            h2 { "Logos and icons" }
+            p { "Use the full logo when space allows. Keep the proportions and leave at least one eye diameter of clear space." }
+            div class="kit-grid" {
+                @for (label, file, tone) in [
+                    ("On light", "logo-light", "paper"), ("On dark", "logo-dark", "ink"),
+                    ("Elephant mark", "mark-light", "paper"), ("Reverse mark", "mark-dark", "ink")
+                ] {
+                    div {
+                        div class={ "kit-frame " (tone) } {
+                            img src=(state.asset_url(&format!("kit/{file}.svg"))) alt=(label);
+                        }
+                        strong { (label) }
+                        @for ext in ["svg", "png"] {
+                            " · " a download href=(state.asset_url(&format!("kit/{file}.{ext}"))) { (ext.to_uppercase()) }
+                        }
+                    }
+                }
+            }
+            p { "The ZIP also includes black and white versions, a favicon and five app icon sizes." }
+            h2 { "Social images" }
+            div class="kit-grid" {
+                @for (label, file) in [
+                    ("Link preview · 1200 × 630", "og-image.png"), ("GitHub · 1280 × 640", "kit/github-cover.png"),
+                    ("X · 1500 × 500", "kit/x-cover.png"), ("LinkedIn · 1584 × 396", "kit/linkedin-cover.png"),
+                    ("Square post · 1080 × 1080", "kit/square.png"), ("Avatar · 1024 × 1024", "kit/avatar.png")
+                ] {
+                    a download href=(state.asset_url(file)) {
+                        img loading="lazy" src=(state.asset_url(file)) alt="";
+                        (label) " ↓"
+                    }
                 }
             }
         }

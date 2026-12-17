@@ -258,14 +258,31 @@ fn layout(faces: &Faces, card: &Card<'_>, max_width: f32) -> Layout {
 
 /// Render a card to PNG bytes.
 pub fn render(card: &Card<'_>, theme: &Theme) -> Result<Vec<u8>> {
+    render_with_logo(card, theme, None)
+}
+
+/// Supply a transparent 52px PNG to replace the default header square.
+pub fn render_with_logo(card: &Card<'_>, theme: &Theme, logo: Option<&[u8]>) -> Result<Vec<u8>> {
     let faces = &*FACES;
     let mut pixmap = Pixmap::new(WIDTH, HEIGHT).context("allocating the card")?;
     let bg = theme.background;
     pixmap.fill(Color::from_rgba8((bg >> 16) as u8, (bg >> 8) as u8, bg as u8, 255));
 
     // Header: accent mark and product name.
-    let mark = Rect::from_xywh(MARGIN, 66.0, 40.0, 40.0).context("mark")?;
-    pixmap.fill_rect(mark, &paint(theme.accent), Transform::identity(), None);
+    if let Some(data) = logo {
+        let icon = Pixmap::decode_png(data)?;
+        pixmap.draw_pixmap(
+            MARGIN as i32,
+            60,
+            icon.as_ref(),
+            &tiny_skia::PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    } else {
+        let mark = Rect::from_xywh(MARGIN, 66.0, 40.0, 40.0).context("mark")?;
+        pixmap.fill_rect(mark, &paint(theme.accent), Transform::identity(), None);
+    }
     faces.bold.draw(&mut pixmap, card.site_name, (36.0, -0.02), (MARGIN + 60.0, 99.0), theme.text);
 
     // Label, title and description, centered vertically in the body.
