@@ -57,6 +57,8 @@ pub fn router(state: SharedState) -> Router {
     let router = public
         .route("/", public_page(&state, home))
         .route("/sitemap.xml", get(sitemap))
+        .route("/changelog", get(|| async { axum::response::Redirect::permanent(CHANGELOG_URL) }))
+        .route("/changelog/", get(|| async { axum::response::Redirect::permanent(CHANGELOG_URL) }))
         .route("/robots.txt", get(robots))
         .route("/about", public_page(&state, about))
         .route("/media-kit", public_page(&state, media_kit))
@@ -154,6 +156,8 @@ pub fn router(state: SharedState) -> Router {
     let router = router
         .route("/docs", public_page(&state, docs_index))
         .route("/docs/{slug}", get(docs_article))
+        .route("/docs/", get(|| async { axum::response::Redirect::permanent("/docs") }))
+        .route("/docs/{slug}/", get(docs_trailing_slash))
         .route("/llms.txt", get(llms_txt))
         .route("/llms-full.txt", get(llms_full_txt));
     // Forms are small. The one multipart upload gets its own, larger limit.
@@ -698,6 +702,43 @@ fn docs_index(state: &SharedState, user: Option<&User>) -> Markup {
     views::layout_with_metadata(state, page, Some(&doc.description), None)
 }
 
+/// Documentation paths from the earlier PGSandbox site that search engines and
+/// older posts still link to, mapped to the closest current page.
+/// The earlier site had a /changelog page; release notes now live with the runner.
+const CHANGELOG_URL: &str = "https://github.com/LVTD-LLC/pgsandbox/blob/main/CHANGELOG.md";
+
+#[cfg(feature = "docs")]
+const LEGACY_DOCS: [(&str, &str); 5] = [
+    ("install", "/docs/getting-started"),
+    ("homebrew", "/docs/self-hosting"),
+    ("architecture", "/docs/self-hosting"),
+    ("mcp-tools", "/docs/mcp"),
+    ("agent-workflows", "/docs/mcp"),
+];
+
+#[cfg(feature = "docs")]
+fn legacy_doc_target(slug: &str) -> Option<&'static str> {
+    LEGACY_DOCS.iter().find(|(old, _)| *old == slug).map(|(_, target)| *target)
+}
+
+/// The earlier site used trailing slashes; send them to the canonical path.
+#[cfg(feature = "docs")]
+async fn docs_trailing_slash(
+    State(state): State<SharedState>,
+    axum::extract::Path(slug): axum::extract::Path<String>,
+) -> Response {
+    if let Some(target) = legacy_doc_target(&slug) {
+        return Redirect::permanent(target).into_response();
+    }
+    if slug == "welcome" {
+        return Redirect::permanent("/docs").into_response();
+    }
+    match state.docs.pages.iter().find(|doc| doc.slug == slug) {
+        Some(doc) => Redirect::permanent(&doc.path).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 #[cfg(feature = "docs")]
 async fn docs_article(
     State(state): State<SharedState>,
@@ -707,6 +748,9 @@ async fn docs_article(
 ) -> Result<Response, AppError> {
     if slug == "welcome" {
         return Ok(Redirect::permanent("/docs").into_response());
+    }
+    if let Some(target) = legacy_doc_target(&slug) {
+        return Ok(Redirect::permanent(target).into_response());
     }
     Ok(errors::not_found(&headers, || {
         let page = Page { title: "Not found", path: "", user: user.as_ref(), body: views::pages::not_found() };

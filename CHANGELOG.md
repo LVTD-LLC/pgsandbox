@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-18
+
+- Redirect the earlier site's /docs/, docs pages and /changelog to their current equivalents instead of returning 404.
+
 ## 2026-12-17
 
 - Enable Sentry errors and sampled traces, plus PostHog pageviews and product events including successful sandbox creates.

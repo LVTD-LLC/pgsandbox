@@ -625,6 +625,33 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
 
 #[cfg(feature = "docs")]
 #[sqlx::test(migrations = "../migrations")]
+async fn legacy_site_paths_redirect_to_current_pages(pool: PgPool) {
+    let app = app(pool);
+    for (old, new) in [
+        ("/docs/", "/docs"),
+        ("/docs/install", "/docs/getting-started"),
+        ("/docs/install/", "/docs/getting-started"),
+        ("/docs/homebrew/", "/docs/self-hosting"),
+        ("/docs/architecture/", "/docs/self-hosting"),
+        ("/docs/mcp-tools/", "/docs/mcp"),
+        ("/docs/agent-workflows/", "/docs/mcp"),
+        ("/docs/getting-started/", "/docs/getting-started"),
+        ("/docs/welcome/", "/docs"),
+        ("/changelog", "https://github.com/LVTD-LLC/pgsandbox/blob/main/CHANGELOG.md"),
+        ("/changelog/", "https://github.com/LVTD-LLC/pgsandbox/blob/main/CHANGELOG.md"),
+    ] {
+        let (status, headers, _) = send(&app, get(old, None)).await;
+        assert_eq!(status, StatusCode::PERMANENT_REDIRECT, "{old}");
+        assert_eq!(headers[header::LOCATION], new, "{old}");
+        if new.starts_with('/') {
+            assert_eq!(send(&app, get(new, None)).await.0, StatusCode::OK, "{new}");
+        }
+    }
+    assert_eq!(send(&app, get("/docs/missing/", None)).await.0, StatusCode::NOT_FOUND);
+}
+
+#[cfg(feature = "docs")]
+#[sqlx::test(migrations = "../migrations")]
 async fn llms_index_links_to_full_documentation(pool: PgPool) {
     let app = app(pool);
     let (status, headers, llms) = send(&app, get("/llms.txt", None)).await;
