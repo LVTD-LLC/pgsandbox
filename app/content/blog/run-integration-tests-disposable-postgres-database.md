@@ -1,500 +1,275 @@
 +++
 title = "Run Integration Tests in a Disposable Postgres Database"
 slug = "run-integration-tests-disposable-postgres-database"
-description = "Run a repository test command against a fresh Postgres database, preserve useful failure evidence, and clean up the database with one bounded session."
+description = "Give each integration test run its own disposable Postgres database: build a template once, copy it per run or per pytest shard, export DATABASE_URL, and delete it on exit."
 author = "PGSandbox Team"
 date = "2026-07-22"
 draft = false
 +++
-To run integration tests in a disposable Postgres database, create the database before the test process starts, inject its connection settings into that process, run the repository's real test command, preserve the command's exit status and bounded output, then delete or deliberately retain the database. A TTL records when an interrupted or retained session becomes eligible for expired cleanup; it does not schedule deletion.
+To run integration tests in a disposable Postgres database, create a fresh database before the test process starts, pass its connection string to the tests in `DATABASE_URL`, and delete it when the process exits, whether the tests passed or failed. Add a lifetime limit so a killed job cannot leave the database behind. For parallel suites, give each shard its own copy instead of sharing one database.
 
-PGSandbox packages that lifecycle into `pgsandbox with-database`. The command creates a fresh database and restricted login role, supplies standard connection variables to one child process, captures credential-redacted output, and applies an explicit cleanup policy. The application gets real PostgreSQL behavior without receiving the lifecycle credential that created the database.
+This guide shows that flow with the open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox): build a template once, copy it for every run, and clean up with a shell `trap` plus a TTL. It also shows the hosted `./pg-cloud` option for jobs that should not install PostgreSQL server tools.
 
-This guide uses a **Session Proof Contract** with five fields: target, command, result, retention, and cleanup. If a CI job or coding agent cannot report those five fields, it has not produced a reproducible database-test result.
+If your tests already start containers, compare this with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes/). If you want the database inside the test process, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests/). PGlite allows only one connection at a time, so it cannot run lock, isolation or deadlock tests that need several real sessions.
 
-Still choosing a test database setup? If your tests already start containers, compare this workflow with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes/). If you want the test process itself to own the database, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests/): PGlite runs with a single exclusive connection, so it is a poor fit for lock, isolation, or deadlock tests that need several real sessions.
+## What a disposable test database needs
 
-## In this guide
+A database counts as disposable when four things are true:
 
-- [Run the basic one-shot test session](#1-run-the-basic-one-shot-test-session)
-- [Choose the exact Postgres target](#2-pin-the-postgres-target)
-- [Prepare migrations and other prerequisites](#3-prepare-the-repository-before-the-session)
-- [Handle Django, pytest, and environment aliases](#4-adapt-the-application-to-the-created-database)
-- [Run pytest shards on separate databases](#run-pytest-shards-on-separate-databases)
-- [Choose a cleanup policy](#5-choose-cleanup-from-the-debugging-need)
-- [Read structured session results](#6-make-the-result-machine-readable)
-- [Decide between one suite and several partitions](#7-partition-for-a-reason-not-by-reflex)
-- [Troubleshoot failed sessions](#troubleshooting-disposable-postgres-test-sessions)
+- **Known starting state.** Every run starts from the same schema and fixtures, not from whatever the last run left behind.
+- **Real PostgreSQL.** Constraints, locks, isolation levels and extensions behave as they do in production. PostgreSQL's [regression test documentation](https://www.postgresql.org/docs/current/regress-run.html) makes the same split: you can test against an installed server or a temporary one.
+- **No shared mutable state.** Two runs, or two shards of one run, cannot see each other's writes.
+- **Guaranteed cleanup.** Deletion happens on success, on failure and, through an expiry, when the job is killed.
 
-## Prerequisites
+Each PGSandbox run is a separate PostgreSQL cluster copied from a stopped template, so cluster-level settings are isolated too. For the difference between this and `CREATE DATABASE ... TEMPLATE`, see [template databases vs task sandboxes](/blog/postgres-template-database-vs-task-sandbox/).
 
-Install PGSandbox using the [setup guide](/docs/install/). Managed local PostgreSQL is the default; an explicitly configured external profile is optional. Setup can install missing PostgreSQL binaries through a supported package manager when available, but that installation path is not guaranteed.
+## Build the template once
 
-For the PostgreSQL 18 examples below, check the same major before running your suite:
+The runner is a single Python script. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and PostgreSQL server tools. Set `PGBIN` to the server binary directory (the default is `/usr/lib/postgresql/17/bin`). Follow [self-hosting](/docs/self-hosting) for the account setup.
+
+Write your schema and synthetic fixtures as plain SQL, then build a named template:
 
 ```bash
-pgsandbox doctor --postgres-version 18
-pgsandbox smoke-test --postgres-version 18
+export PGBIN=/usr/lib/postgresql/17/bin
+./pgsandbox build orders-v1 migrations/*.sql seed.sql
 ```
 
-A successful smoke test creates, queries, and deletes its own disposable database. It checks runtime readiness, not your application's migrations, fixtures, or test assertions. For an external profile, verify the intended profile configuration and connection separately; a managed-local check is not proof of remote connectivity.
+The files run in order, each in its own `psql` session with `ON_ERROR_STOP`, as the non-superuser `sandbox` role. To add extensions, pass `--extension` once per extension. The runner accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp`, and creates them first, as superuser. Their server packages must be installed.
 
-Run the examples from the repository root unless you pass `--repo-path` explicitly.
+A template name cannot be rebuilt. If you change a migration, a fixture, an extension or the PostgreSQL major version, build under a new name such as `orders-v2`. More detail is in [templates](/docs/templates).
 
-Set the sandbox TTL longer than the command timeout. Leave enough additional time for provisioning, cleanup, and any deliberate failure inspection. The primary complete-session examples below use a 30-minute TTL with a 15-minute command timeout; shorter snippets omit repeated flags for readability.
+Use synthetic data only. Do not copy production records or secrets into a template.
 
-## Disposable Postgres test workflow at a glance
+## Run one test command against a fresh copy
 
-Use this sequence:
-
-1. Prepare non-database dependencies and build artifacts.
-2. Select the PostgreSQL profile or major version and required extensions.
-3. Start `pgsandbox with-database` with a bounded timeout and cleanup policy.
-4. Let PGSandbox inject the sandbox connection into the child process.
-5. Run the repository's actual migration and test entrypoint.
-6. Record the structured status, child exit code, elapsed time, and cleanup outcome.
-7. Inspect a retained failure or confirm deletion.
-
-PostgreSQL itself distinguishes tests against an installed server from tests using a temporary installation in its [regression-test documentation](https://www.postgresql.org/docs/current/regress-run.html). PGSandbox takes a narrower approach: it uses the managed local PostgreSQL cluster by default, or an explicitly configured private server, and gives each test session a fresh database and role on that server. It does not install a new server for every test run.
-
-## The Session Proof Contract
-
-A useful integration-test result answers five questions:
-
-| Field | Question | Evidence |
-| --- | --- | --- |
-| Target | Which PostgreSQL environment received the test? | Profile, major version, requested extensions, safe database ID |
-| Command | What did the repository actually run? | Direct executable plus argument list |
-| Result | Did provisioning, process startup, or the tests fail? | Session status, child exit code, bounded stdout and stderr |
-| Retention | Is a failed database still available for inspection? | Cleanup policy, retained flag, expiry time |
-| Cleanup | Was the database deleted, already absent, or left after a cleanup failure? | Structured cleanup result |
-
-The split matters because "tests failed" is not one condition. Provisioning can fail before the command starts. The executable can be missing. The child can return a failing exit code. The timeout can terminate the process. Tests can pass while cleanup fails. Each outcome needs a different recovery step.
-
-The [PGSandbox MCP tool contract](/docs/mcp-tools/) covers the underlying database lifecycle operations. `with-database` is intentionally a CLI session wrapper because its job is to supervise a local child process and preserve process exit behavior.
-
-Concurrency failures need that child-process boundary too. The [Postgres deadlock testing guide](/blog/test-postgres-deadlocks-lock-timeouts/) shows how one repository test process can hold two independent connections, coordinate opposite lock order, assert `40P01` and `55P03` separately, and leave cleanup to the enclosing disposable session.
-
-Session-scoped features need the same boundary. The [PostgreSQL LISTEN/NOTIFY testing guide](/blog/test-postgresql-listen-notify-workflows/) keeps a dedicated listener connection alive while a second connection proves commit delivery, rollback silence, payload identity, and bounded waiting.
-
-Serializable transaction retries use the same boundary with a different invariant. The [Postgres serialization failure retry guide](/blog/test-postgres-serialization-failure-retries/) coordinates two initial snapshots, asserts one SQLSTATE `40001`, replays the complete losing transaction, and verifies the final business state before cleanup.
-
-If the repository has not yet proved which isolation level its invariant requires, run the [PostgreSQL transaction isolation proof](/blog/test-postgres-transaction-isolation-levels/) first. It contrasts statement snapshots, stable transaction snapshots, and Serializable write-skew rejection with two controlled connections.
-
-Nested transaction recovery is another database behavior worth proving inside the child process. The [Postgres savepoint testing guide](/blog/test-postgres-savepoints-partial-rollbacks/) forces a unique violation, observes the failed transaction state, rolls back only the inner unit, preserves outer work, and verifies the committed rows from a new connection.
-
-Referential-action migrations also need exact final-state checks. The [PostgreSQL foreign key cascade testing guide](/blog/test-postgres-foreign-key-cascades/) verifies installed rules, multi-level update and delete propagation, unrelated-row survival, SQLSTATE `23503`, rollback atomicity, and cleanup.
-
-User-authored triggers need a separate declaration and behavior proof. The [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers/) checks `pg_trigger`, exercises the intended firing matrix, asserts exact side effects and a control row, recovers from an expected SQLSTATE with a savepoint, and proves outer rollback removes every transactional effect.
-
-Authorization migrations need the same real-database boundary. The [Postgres row-level security testing guide](/blog/test-postgres-row-level-security/) verifies that RLS is active for the actual sandbox owner role, then proves tenant read isolation, cross-tenant write rejection, transaction-scoped context reset, and cleanup.
-
-Connection lifecycle failures use the same boundary without exhausting a shared server. The [Postgres connection pool testing guide](/blog/test-postgres-connection-pool-failures/) shows how to saturate a tiny application pool, terminate one same-role idle backend, and prove the driver serves a replacement query before PGSandbox cleans up.
-
-## 1. Run the basic one-shot test session
-
-Run a direct executable after `--`:
+Each test run gets its own copy of the template:
 
 ```bash
-pgsandbox with-database \
-  --postgres-version 18 \
-  --ttl-minutes 30 \
-  --cleanup always \
-  --timeout-seconds 900 \
-  -- python -m pytest tests/integration
+set -euo pipefail
+run=$(./pgsandbox create orders-v1 --ttl 1800)
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")   # never log it
+uv run --with pytest --with 'psycopg[binary]' pytest -q tests
 ```
 
-PGSandbox creates a sandbox, then injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and the libpq variables `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`. PostgreSQL documents how these variables map to connection parameters in its current [libpq environment-variable reference](https://www.postgresql.org/docs/current/libpq-envars.html).
+`create` prints JSON with `id`, `url` and `expires` (Unix seconds). The copy uses `cp -a --reflink=auto`: on filesystems with reflink support the copy is copy-on-write, and elsewhere it is a full copy of the cluster. Each copy then starts its own `postgres` process with a random SCRAM password for `sandbox`.
 
-The child command remains the repository's command. PGSandbox does not infer whether `pytest`, `cargo test`, `npm test`, or `make test` is correct. Keeping the executable and arguments explicit makes the run reviewable and avoids a shell string that can hide extra behavior.
+The `trap ... EXIT` line deletes the run when the script exits for any reason the shell can handle: passing tests, failing tests, or an error under `set -e`. Your test command's exit status is still the script's exit status, so CI reports the right result.
 
-On normal completion, the child exit code remains the command exit code. A timeout exits `124`. SIGINT and SIGTERM are translated to the conventional `128 + signal` status after PGSandbox terminates the child process group and applies cleanup. The public [`with-database` session documentation](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/540cb5653460b345c3382d26465de54a8670666f/docs/agent-testing.md) defines these fields and outcomes. Those semantics let CI and an agent distinguish an assertion failure from an interrupted or timed-out session.
+Run your migrations in the template, not in each test run. The point of the template is that every copy starts already migrated. If the migration itself is what you're changing, see the [migration testing workflow](/blog/database-migration-testing-agent-pr/).
 
-Tests that deliberately create in-doubt work need a stricter recovery boundary. The [PostgreSQL two-phase commit test guide](/blog/test-postgres-two-phase-commit/) shows how to resolve every prepared GID before database deletion; terminating the child process alone does not roll back a prepared transaction.
+## Set a TTL longer than the test run
 
-## 2. Pin the Postgres target
+`trap` does not run if the job is killed with SIGKILL, the runner loses power or the VM disappears. The TTL covers those cases.
 
-Choose the environment that matches the compatibility question. Use a configured profile when the test depends on profile-specific policy or connectivity:
+`--ttl` takes seconds, from 1 to 10800. The default is 10800 (three hours). A detached timer stops and deletes the run when the TTL runs out. As a fallback for reboots and interrupted timers, schedule `reap` in cron with absolute paths:
 
 ```bash
-pgsandbox with-database \
-  --profile team-pg17 \
-  --cleanup always \
-  -- make test-integration
+* * * * * /opt/pgsandbox/pgsandbox reap
 ```
 
-Use `--postgres-version` for a managed local major:
+If you use a custom `PGSANDBOX_HOME`, give cron the same absolute directory. Templates are never reaped. Pick a TTL that covers the slowest normal run plus time to inspect a failure. The [TTL guide](/blog/postgres-sandbox-ttl-values/) and [expiry docs](/docs/expiry) cover the trade-offs.
 
-```bash
-pgsandbox with-database \
-  --postgres-version 16 \
-  --cleanup always \
-  -- cargo test --test postgres_integration
+To keep a failed database for inspection, leave out the `trap` and run `./pgsandbox delete ID` when you are done. The TTL still removes it if you forget.
+
+## Point the application at the copy
+
+The URL looks like `postgresql://sandbox:...@/postgres?host=/path/to/run&port=5432`. There is no TCP listener. The `host` query parameter names a private Unix socket directory, which PostgreSQL documents in [connection URIs](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING-URIS). libpq-based clients such as psycopg accept the URL as is. If your driver does not use libpq, check that it reads the `host` parameter.
+
+Since the socket is local and owner-only, the tests must run on the same machine and under the same account as the runner. A test container on another network namespace cannot reach it.
+
+The database is `postgres`, owned by `sandbox`. That role is not a superuser and cannot create databases:
+
+```text
+$ psql "$DATABASE_URL" -XAtc "select current_user, rolsuper, rolcreatedb from pg_roles where rolname = current_user"
+sandbox|f|f
+$ psql "$DATABASE_URL" -XAtc "create database x"
+ERROR:  permission denied to create database
 ```
 
-Request required extensions explicitly and repeat the flag:
+This matters for frameworks that create their own test database.
 
-```bash
-pgsandbox with-database \
-  --postgres-version 18 \
-  --ttl-minutes 30 \
-  --extension vector \
-  --extension pg_trgm \
-  --cleanup on-success \
-  -- uv run python -m pytest tests/search
-```
+### Django and pytest-django
 
-The selected profile must allow each extension and the server must expose its supporting files. The [extension-testing guide](/blog/test-postgres-extensions-locally/) explains how to prove availability, registration, behavior, compatibility, and cleanup separately. A provisioning failure here should stop the test command; silently running without a required extension would test a different application state.
+Django's test runner normally creates a separate `test_...` database, which [requires permission to create databases](https://docs.djangoproject.com/en/stable/topics/testing/overview/#the-test-database). Against a sandbox copy, pytest-django fails during setup with `permission denied to create database`. Don't solve that by giving tests a superuser. Instead, use pytest-django's [existing-database pattern](https://pytest-django.readthedocs.io/en/stable/database.html#using-an-existing-external-database-for-tests) and migrate the copy you were given.
 
-The sandbox role does not receive `CREATEDB` or superuser authority. The [PGSandbox architecture](/docs/architecture/) keeps lifecycle authority on the administration side and task SQL on the sandbox-role side.
-
-## 3. Prepare the repository before the session
-
-PGSandbox owns the disposable Postgres lifecycle, not every service in the test environment. Prepare Redis, object storage, browser drivers, generated assets, and frontend bundles before starting the database session.
-
-For example:
-
-```bash
-npm ci
-npm run build
-pgsandbox with-database \
-  --postgres-version 18 \
-  --cleanup always \
-  -- make test
-```
-
-This boundary prevented a misleading conclusion in PGSandbox's own [2026-07-21 test-session measurements](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/540cb5653460b345c3382d26465de54a8670666f/docs/session-benchmarks.md). A 1,173-test Rowset run first reproduced one failure because a frontend build artifact was missing. After the documented consumer prerequisite was built, the same monolithic suite passed. The sandbox lifecycle was working in both runs; the repository was not equally prepared.
-
-Run migrations inside the child command or its test harness so they use the injected sandbox connection. If migration behavior is the subject of the change, capture schema and data evidence using the dedicated [database migration testing workflow](/blog/database-migration-testing-agent-pr/) rather than treating a green test summary as complete migration proof.
-
-When a migration introduces partitioning, add the dedicated [PostgreSQL table-partitioning test](/blog/test-postgresql-table-partitioning/). A green application suite does not by itself prove exact range-bound routing, default-partition behavior, pruning, row movement, or the next attach/detach operation.
-
-Prefer a repository-owned direct entrypoint for multi-step setup. For example, define `make verify-db` to run migrations, seed the minimum fixture, and then run the integration suite:
-
-```makefile
-.PHONY: verify-db
-verify-db:
-	python -m app.migrate
-	python -m app.seed_test_data
-	python -m pytest tests/integration
-```
-
-Then pass the direct executable and target:
-
-```bash
-pgsandbox with-database \
-  --postgres-version 18 \
-  --ttl-minutes 30 \
-  --cleanup always \
-  --timeout-seconds 900 \
-  -- make verify-db
-```
-
-This keeps the workflow in version-controlled repository tooling. Do not hide a migration/test pipeline inside `sh -c` or `bash -c`; use a direct command with explicit arguments.
-
-## 4. Adapt the application to the created database
-
-Most clients will honor `DATABASE_URL` or the injected libpq variables directly. If an application expects another variable, add a repeatable alias:
-
-```bash
-pgsandbox with-database \
-  --database-url-env DATABASE_URI \
-  --database-url-env TEST_DATABASE_URL \
-  --cleanup always \
-  -- npm run test:integration
-```
-
-For a child running in Docker while PGSandbox runs on the host, use `--connection-mode local-container`. That mode rewrites a loopback host to `host.docker.internal`; Compose must still pass the injected variable into the service. Native Linux may also need a `host-gateway` mapping, and PostgreSQL still needs the correct listener and HBA rules. Non-loopback profiles are not rewritten. The [Docker-to-host Postgres guide](/blog/docker-connect-host-postgres/) covers those routing, listener, HBA, and secret boundaries.
-
-Django needs one additional decision. Its normal test runner creates a separate `test_...` database and expects the configured role to have database-creation authority. PGSandbox roles intentionally lack `CREATEDB`. A repository adapter should tell Django to use the already-created sandbox and run migrations there. Keep that adapter in the consuming repository because settings modules, pytest fixtures, migration commands, and parallel-test behavior belong to the application.
-
-When a pytest plugin must be importable from the checkout, prefer module invocation:
-
-```bash
-pgsandbox with-database \
-  --postgres-version 18 \
-  --cleanup always \
-  -- uv run python -m pytest apps/core/tests/test_signals.py
-```
-
-### Run pytest-django without granting CREATEDB
-
-Use a test-only settings module that reads the injected `PG*` variables, and replace pytest-django's database-creation fixture. Migrate the database PGSandbox already created; let PGSandbox delete it after the child exits. Do not fix a `permission denied to create database` error by handing the tests an admin URL or granting `CREATEDB`.
-
-This recipe follows pytest-django 4.11.1's documented [existing-database fixture](https://pytest-django.readthedocs.io/en/stable/database.html#using-an-existing-external-database-for-tests) and Django 5.2's [test-database boundary](https://docs.djangoproject.com/en/5.2/topics/testing/overview/#the-test-database). A single local synthetic check used PGSandbox 0.5.0, PostgreSQL 15, Python 3.11, Django 5.2.7, pytest 8.4.2, pytest-django 4.11.1, and psycopg 3.2.10. Treat other versions and your application's migrations as a separate verification, not an implied pass.
-
-In a dedicated settings module, keep your application's installed apps and other test settings, but replace the default database configuration:
+Build the Django settings from the URL:
 
 ```python
-# settings_sandbox.py: import your application's test settings first.
+# settings_sandbox.py (import your normal test settings first)
 import os
+from psycopg.conninfo import conninfo_to_dict
 
-if not os.environ.get("PGSANDBOX_DATABASE_URL"):
-    raise RuntimeError("Run only inside pgsandbox with-database")
-
+db = conninfo_to_dict(os.environ["DATABASE_URL"])
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.environ["PGDATABASE"],
-        "USER": os.environ["PGUSER"],
-        "PASSWORD": os.environ["PGPASSWORD"],
-        "HOST": os.environ["PGHOST"],
-        "PORT": os.environ["PGPORT"],
+        "NAME": db["dbname"],
+        "USER": db["user"],
+        "PASSWORD": db["password"],
+        "HOST": db["host"],
+        "PORT": db["port"],
     }
 }
 ```
 
-Place the following fixture in a **dedicated sandbox test directory's** `conftest.py`, not unconditionally in a shared or production test configuration:
+Then override the setup fixture in that test directory's `conftest.py`:
 
 ```python
-import os
 import pytest
 from django.core.management import call_command
-from django.db import connections
 
-def pytest_configure(config):
-    if config.getoption("numprocesses", default=0) or hasattr(config, "workerinput"):
-        raise pytest.UsageError("Use one pgsandbox session per pytest shard, not xdist")
 
 @pytest.fixture(scope="session")
 def django_db_setup(django_db_blocker):
-    if not os.environ.get("PGSANDBOX_DATABASE_URL"):
-        raise RuntimeError("Run only inside pgsandbox with-database")
+    # Use the copy in DATABASE_URL as is: no CREATE DATABASE, no test_ prefix.
     with django_db_blocker.unblock():
-        with connections["default"].cursor() as cursor:
-            cursor.execute(
-                "SELECT current_database(), rolcreatedb, rolsuper "
-                "FROM pg_roles WHERE rolname = current_user"
-            )
-            database, createdb, superuser = cursor.fetchone()
-        if database != os.environ["PGDATABASE"] or createdb or superuser:
-            raise RuntimeError("Expected the injected restricted sandbox role")
-        call_command("migrate", database="default", interactive=False, verbosity=0)
-    yield
-    connections.close_all()
+        call_command("migrate", interactive=False, verbosity=0)
 ```
 
-The override deliberately does **not** request the original `django_db_setup` fixture: that would invoke the database creation being avoided. `django_db_blocker.unblock()` permits setup SQL; it does not isolate tests. Keep `@pytest.mark.django_db` or the `db` fixture on database tests so pytest-django still applies test-level isolation. Migrations run once for this fresh session, before test execution. Never point this adapter at a valuable existing database: migrations and transactional tests can modify or flush it. The environment guard prevents an accidental ordinary invocation, but is not authentication or proof that a database is disposable.
+Run it with `python -m pytest --ds=settings_sandbox` so the settings module is importable. Keep `@pytest.mark.django_db` on database tests so each test still rolls back. The override does not request the original fixture, because that would create a database again. Only point this at a disposable copy. Migrations and flushes change whatever database they're given.
 
-With those files in the consuming repository, use the repository's environment and settings-module path. For example, after installing the project's locked dependencies:
+## Run pytest shards on separate databases
+
+To parallelize a suite, split it into shards that don't overlap and give each shard **its own copy of the same template**. All shards start from the same state, and none of them can see another shard's writes. Creating a copy does not replay migrations, so adding a shard means one more copy, not one more migration run.
+
+This script creates one copy per shard, runs the shards in parallel and deletes every copy on exit:
 
 ```bash
-pgsandbox with-database \
-  --postgres-version 15 \
-  --ttl-minutes 15 \
-  --cleanup always \
-  --timeout-seconds 120 \
-  --result-format json \
-  -- python -m pytest --ds=settings_sandbox tests/sandbox
+#!/usr/bin/env bash
+# run-shards.sh
+set -euo pipefail
+sb=${PGSANDBOX:-./pgsandbox}   # path to the runner script
+ids=()
+cleanup() {
+  for id in "${ids[@]}"; do
+    "$sb" delete "$id" || echo "delete failed for run $id; TTL will reclaim it" >&2
+  done
+}
+trap cleanup EXIT
+
+pids=()
+for shard in accounts billing; do
+  run=$("$sb" create orders-v1 --ttl 1800)
+  ids+=("$(jq -r .id <<<"$run")")
+  DATABASE_URL=$(jq -r .url <<<"$run") \
+    uv run --with pytest --with 'psycopg[binary]' pytest -q "tests/$shard" &
+  pids+=("$!")
+done
+
+status=0
+for pid in "${pids[@]}"; do
+  wait "$pid" || status=1
+done
+exit "$status"
 ```
 
-Replace `settings_sandbox` and `tests/sandbox` with your actual module and directory. Keep the settings module importable through `python -m pytest`. Use a PostgreSQL major supported by your app and checked with `doctor`/`smoke-test`; 15 is the version of this recipe's check, not a universal recommendation.
+The run fails if any shard fails, and the `cleanup` loop still deletes every copy. Replace `accounts` and `billing` with directories that exist in your suite, and check that the shards together cover all of it.
 
-The single-process check exercised an ORM insert, rollback isolation between tests, and a transactional test with migrated Django auth/contenttypes tables. The wrapper reported successful deletion. The configure hook rejects active xdist rather than letting several workers inherit the same database. The custom fixture bypasses [pytest-django’s normal worker-database creation](https://pytest-django.readthedocs.io/en/stable/usage.html#running-tests-in-parallel-with-pytest-xdist); removing the hook does not restore that behavior.
-
-`--reuse-db` alone is not this adapter: it still follows pytest-django's normal test-database setup and may need to create a database. Likewise, `--no-migrations` does not migrate the sandbox in this custom fixture. Read the session's child status **and** `cleanup.deleted`; passing tests do not prove deletion. On cleanup failure, use the reported safe database ID and the explicit closeout steps below.
-
-Do not print the injected connection variables. PGSandbox redacts its generated credentials from captured child output, but application logs should still treat database URLs and passwords as secrets.
-
-### Run pytest shards on separate databases
-
-For parallel CI, split the tests into non-overlapping paths and run each path in its own CI job, with **one `pgsandbox with-database` invocation per job**. This uses independent pytest processes, not workers spawned by xdist within one session. Keep the same dedicated settings module and fixture. For example, give one job `SHARD=accounts` and another `SHARD=billing`, replacing these names with directories that exist in your suite:
-
-```bash
-: "${SHARD:?Set SHARD to the test directory for this job}"
-pgsandbox with-database \
-  --postgres-version 15 \
-  --ttl-minutes 15 \
-  --cleanup always \
-  --timeout-seconds 120 \
-  --result-format json \
-  -- python -m pytest --ds=settings_sandbox "tests/sandbox/$SHARD"
-```
-
-If jobs share a new PostgreSQL instance, run one disposable session to completion before starting the parallel jobs. In a fresh managed PostgreSQL 15.20 cluster, two first-time PGSandbox 0.5.0 sessions raced to initialize the lifecycle tables; one stopped at `provision-failed` before pytest started. A successful, serial `pgsandbox with-database --postgres-version 15 --cleanup always -- psql --version` provisions and deletes a sandbox before the jobs fan out. Use the same runtime profile the jobs will use. Jobs with independent runtimes do not share this initialization step.
-
-Keep the [result and cleanup check](#6-make-the-result-machine-readable) for each job. On one shared PostgreSQL instance, compare the non-secret sandbox IDs: if both jobs report the same ID, the split has not established separate databases. Do not compare database names across independent PostgreSQL instances as if they were globally unique. Also check that the shard paths together cover the suite you intended to run.
-
-A synthetic local check ran two overlapping processes after serial initialization of one managed PostgreSQL 15.20 instance with PGSandbox 0.5.0, Django 5.2.7, pytest 8.4.2, pytest-django 4.11.1, and psycopg 3.2.10. Each wrote a different committed marker and read only its own after both writes completed; both session results confirmed deletion. A separate `-n 2` invocation with pytest-xdist 3.8.0 stopped before running tests and its sandbox was also deleted. This checks database separation, not hosted CI, application-suite coverage, or isolation of shared caches and other external services.
-
-## 5. Choose cleanup from the debugging need
-
-The cleanup policy is part of the test design:
-
-| Policy | Passing command | Failing command | Best use |
-| --- | --- | --- | --- |
-| `always` | Delete | Delete | CI and unattended agent loops |
-| `on-success` | Delete | Retain until explicit deletion or expired cleanup | Active debugging |
-| `keep` | Retain | Retain | Deliberate inspection or benchmark work |
-
-Use `always` when nobody will inspect the database interactively. Use `on-success` when a failure is more useful with its database state preserved. Use `keep` only when the retained state is the point of the run.
-
-A retained sandbox reports a safe database ID and expiry. TTL marks eligibility for `cleanup_expired`; it is not a background deletion timer. After expiry, call `cleanup_expired` explicitly or use a user-owned scheduler, then inspect its cleanup result. Keep the cleanup call scoped to the intended profile and resources. Normal session cleanup still follows the chosen `with-database` policy; inspect that result too. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) shows how to combine expected runtime, review buffer, and recovery margin instead of copying one large timeout everywhere.
-
-After inspecting a failure, close the loop with tracked deletion:
-
-```bash
-pgsandbox describe-schema --database-id <database-id>
-pgsandbox delete-database --database-id <database-id>
-```
-
-Inspect the deletion result rather than treating the request as proof that cleanup succeeded. Use the safe `databaseId` from the session result. Retrieve credentials only through the normal PGSandbox connection workflow and keep them out of logs, issues, and PR notes.
-
-## 6. Make the result machine-readable
-
-Add `--result-format json` when an agent or CI step needs stable fields:
-
-```bash
-pgsandbox with-database \
-  --postgres-version 18 \
-  --ttl-minutes 40 \
-  --cleanup on-success \
-  --timeout-seconds 1200 \
-  --result-format json \
-  -- make test-integration
-```
-
-The version 1 result reports a status such as `succeeded`, `provision-failed`, `child-spawn-failed`, `child-failed`, `timed-out`, `interrupted`, `cleanup-failed`, or `retained`. It also includes the safe sandbox identity, requested extensions, command exit and timing data, bounded redacted output, expiry, and cleanup state. PGSandbox does not place credentials in structured fields and redacts the exact generated URL and password from captured output. Child processes must still avoid logging transformed URLs or unrelated secrets.
-
-### Require both a passing process and confirmed cleanup
-
-Preserve the JSON artifact and the CLI exit code separately. A green test summary is not proof that a database was deleted. For an unattended session using `--cleanup always`, accept success only when the process exits zero **and** the versioned artifact reports a successful child and completed deletion.
-
-The following consumer-side check follows PGSandbox 0.5.0's [version 1 JSON contract](https://github.com/LVTD-LLC/pgsandbox/blob/cda20e8e331337101a1a2109926f0e55d5a901b1/docs/agent-testing.md#version-1-json-contract). Save it in your test repository as `check-session.py`; it is not an additional PGSandbox command:
+To check isolation in a new setup, write two shards that would break each other if they shared a database. In our test, both shards started from a template with two orders: `42` open and `43` paid. One shard marks order 42 paid, commits, and asserts that two orders are paid. The other deletes paid orders, commits, and asserts that only order 42 remains, still open.
 
 ```python
-import json
-import pathlib
-import sys
+# tests/conftest.py
+import os
+import psycopg
+import pytest
 
+@pytest.fixture
+def conn():
+    with psycopg.connect(os.environ["DATABASE_URL"]) as connection:
+        yield connection
 
-def verified_pass(path):
-    try:
-        result = json.loads(pathlib.Path(path).read_text())
-        return (
-            type(result["schemaVersion"]) is int
-            and result["schemaVersion"] == 1
-            and result["status"] == "succeeded"
-            and bool(result["sandbox"]["databaseId"])
-            and type(result["command"]["exitCode"]) is int
-            and result["command"]["exitCode"] == 0
-            and result["command"]["timedOut"] is False
-            and result["cleanup"]["policy"] == "always"
-            and result["cleanup"]["attempted"] is True
-            and result["cleanup"]["deleted"] is True
-            and result["cleanup"]["retained"] is False
-            and result["cleanup"].get("errorCode") is None
-        )
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+# tests/accounts/test_orders_paid.py
+def test_mark_open_order_paid(conn):
+    conn.execute("UPDATE orders SET status = 'paid' WHERE id = 42")
+    conn.commit()
+    assert conn.execute("SELECT count(*) FROM orders WHERE status = 'paid'").fetchone() == (2,)
 
-
-if __name__ == "__main__":
-    session_exit = int(sys.argv[2])
-    # Never turn a failed process green because its artifact looks successful.
-    sys.exit(session_exit if session_exit else
-             (0 if verified_pass(sys.argv[1]) else 1))
+# tests/billing/test_orders_delete.py
+def test_delete_paid_orders(conn):
+    conn.execute("DELETE FROM orders WHERE status = 'paid'")
+    conn.commit()
+    assert conn.execute("SELECT id, status FROM orders").fetchall() == [(42, "open")]
 ```
 
-Then run this Bash example from the repository root, with Python 3 and your real `make test-integration` target available. Check the selected PostgreSQL 15 runtime with `doctor` and `smoke-test` first, as in the prerequisites. Use a fresh private directory for **every attempt**, including each concurrent partition: a previous successful artifact must never stand in for a result that was not produced.
+On separate copies, both shards pass. Afterwards, copy 1 held `42:paid, 43:paid` and copy 2 held `42:open`. When we ran both test files against a single copy, `test_delete_paid_orders` failed. With a shared database, one of the two always fails, whichever commits first. When we broke one assertion on purpose, the script exited 1, and in every case the runs directory was empty afterwards.
+
+Why not pytest-xdist workers against one URL? The workers would share one database and could see each other's commits. If you use xdist, give each worker its own copy. Otherwise, run separate pytest processes, as the script above does.
+
+### Example GitHub Actions job
+
+We have not run this workflow in GitHub Actions. It follows the runner README: PostgreSQL server tools from apt, `PGBIN` pointing at them, and a checkout of `LVTD-LLC/pgsandbox`. Ubuntu 24.04 packages PostgreSQL 16, which is one of the majors the runner's CI covers.
+
+```yaml
+name: integration
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  pytest-shards:
+    runs-on: ubuntu-24.04
+    env:
+      PGBIN: /usr/lib/postgresql/16/bin
+      PGSANDBOX: ${{ github.workspace }}/pgsandbox-runner/pgsandbox
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: LVTD-LLC/pgsandbox
+          path: pgsandbox-runner
+      - uses: astral-sh/setup-uv@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-16 jq
+      - run: '"$PGSANDBOX" build orders-v1 migrations/*.sql seed.sql'
+      - run: ./run-shards.sh
+```
+
+GitHub-hosted runners are fresh VMs, so this job builds the template every time and the VM itself is the final cleanup. Templates only pay off across jobs on a persistent, single-team runner or a dedicated account. For that setup, also install the cron `reap` fallback.
+
+## Use a hosted database instead
+
+If the CI job should not install PostgreSQL server tools, use the hosted API at pgsandbox.dev, which is in beta. You need [uv](https://docs.astral.sh/uv/) and a personal key from [Settings](https://pgsandbox.dev/settings), stored as the CI secret `PGSANDBOX_API_KEY`. From a checkout of the runner repository:
 
 ```bash
-set -e
-umask 077
-result_dir=$(mktemp -d)
-set +e
-pgsandbox with-database \
-  --postgres-version 15 \
-  --ttl-minutes 40 \
-  --cleanup always \
-  --timeout-seconds 1200 \
-  --result-format json \
-  -- make test-integration > "$result_dir/session.json"
-session_exit=$?
-set -e
-
-# Preserve this attempt's artifact using your CI's private artifact mechanism.
-python3 check-session.py "$result_dir/session.json" "$session_exit"
+./pg-cloud --version 17 --extension pgcrypto -- psql -c 'select version()'
+./pg-cloud --template orders-v1 --ttl 900 -- npm test
 ```
 
-The gate preserves nonzero process exits and fails closed for missing or malformed JSON, unknown schema versions, absent command data, or unconfirmed cleanup. Keep the artifact from this exact attempt with the job result; if artifact preservation itself fails, report that failure rather than hiding it with `|| true`. Review captured output before sharing: generated credentials are redacted, but unrelated application secrets are not guaranteed to be.
+The wrapper creates a database and sets `DATABASE_URL` and the standard [libpq variables](https://www.postgresql.org/docs/current/libpq-envars.html) (`PGHOST`, `PGPORT` and the rest) for the child command. It forwards a private loopback port to the worker over an authenticated WebSocket on HTTPS, so no database port is public and no SSH key is needed. It requests deletion even if the tests fail. Hosted templates are uploaded as plain SQL through the API (see [hosted databases](/docs/api)). For shards, start one `./pg-cloud ... -- <shard command>` per shard. Each one gets its own database.
 
-This pattern was checked locally with PGSandbox 0.5.0, PostgreSQL 15, Python 3.11, and a small `psql` child fixture on Debian 12. Success, child failure, timeout, and SIGTERM cases preserved their process outcomes and reported deletion. Mutated artifacts checked that the consumer gate rejects failed-cleanup data, an unknown schema, a missing command, and truncated or missing JSON. Those mutations are **not** a real cleanup-failure fault injection; the fixture is not your application suite or a hosted-runner certification.
+We could not test the hosted API for this post. The beta limits are three live databases and five stored templates per account, 1 MiB requests and 320 MiB of temporary storage per cluster. Supported extensions are pgcrypto, uuid-ossp, hstore, citext, pg_trgm and btree_gist. Running databases may be lost during maintenance. Retry HTTP 429 with backoff.
 
-Leave time outside the session timeout for provisioning, cleanup, and artifact preservation. GitHub's [job timeout](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idtimeout-minutes) cancels the job; do not assume this script or an upload step survives SIGKILL, runner loss, or a job-level timeout. A missing result means cleanup is unconfirmed, not successful. Recover through the safe tracked database ID when available and the explicit cleanup path above. Validate your runner, PostgreSQL major, artifact access/retention, and application command before adopting this as a CI gate.
+## Limits to know
 
-Use the status before reading the child output:
+- **Linux only, one trusted account.** The runner assumes trusted inputs and a single trusted Linux user. Do not run untrusted pull requests, tenants or code against it. Use disposable VMs to separate untrusted jobs.
+- **Synthetic data only**, locally and hosted.
+- **Runner extensions** are pgcrypto, citext, hstore and uuid-ossp.
+- **Same machine.** The URL points at a local Unix socket. For a remote worker your team controls, the repository has `pg-run` over SSH socket forwarding (see the README).
+- **MCP is account-only.** The endpoint at `pgsandbox.dev/mcp` has a single `get_account` tool and does not create databases (see [MCP](/docs/mcp)). To give a trusted agent a database, create a short-lived copy with the runner and hand it the URL.
 
-- `provision-failed`: fix the profile, version, extension policy, or Postgres connection. The child never ran.
-- `child-spawn-failed`: fix the repository path or executable. No test process started.
-- `child-failed`: read the bounded output and inspect the retained sandbox when policy allows it.
-- `timed-out` or `interrupted`: determine whether partial application state is useful, then confirm cleanup.
-- `cleanup-failed`: preserve the reported sandbox identity and retry tracked deletion.
+## Troubleshooting
 
-This status-first branch is more reliable than scanning prose for words such as "failed" or assuming every nonzero result came from the test framework.
-
-## 7. Partition for a reason, not by reflex
-
-One sandbox per entire suite minimizes repeated provisioning, migrations, and process startup. Multiple fresh sandboxes isolate failures and can support parallel CI, but each partition pays setup cost again.
-
-PGSandbox's [2026-07-21 session measurements](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/540cb5653460b345c3382d26465de54a8670666f/docs/session-benchmarks.md) make that tradeoff concrete. On the same host, a prepared monolithic Rowset run passed 1,173 tests in 65.39 seconds wall time. Six sequential fresh-sandbox partitions passed the same 1,173 tests in 96.50 seconds, about 48% slower. The highest observed memory use across the partitions was about 9% lower than the monolithic run, and a failure would have been isolated to a smaller database scope.
-
-Those numbers are workload-specific, not a general benchmark promise. They support a decision rule:
-
-- Prefer one session when the repository is prepared, the suite fits available memory, and tests already isolate their state.
-- Partition by stable boundaries when you need failure isolation, lower peak memory, parallel CI, or protection from process-level state accumulation.
-- Measure both shapes on the same runner before claiming one is faster or more reliable.
-
-Templates are also an optimization, not the correctness default. In the [same measurement record](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/540cb5653460b345c3382d26465de54a8670666f/docs/session-benchmarks.md#template-yagni-gate), a synthetic 200-table, 200-index migration had a 2.457-second median fresh-create-plus-migration time and a 1.045-second median template-clone time. A template can repay its creation and invalidation cost for repeated migration-heavy sessions, but it must be keyed by every schema-affecting input. Start with fresh migrations until measurement shows a real bottleneck.
-
-## Troubleshooting disposable Postgres test sessions
-
-| Symptom | Likely boundary | Next action |
+| Symptom | Likely cause | Next step |
 | --- | --- | --- |
-| `provision-failed` | Target profile, version, extension, or admin connectivity | Run `pgsandbox doctor`; inspect the stable provisioning code |
-| `child-spawn-failed` | Command or working directory | Check `--repo-path`, executable installation, and the direct argv |
-| Application connects to the wrong database | Environment mapping | Confirm which variable the application reads; add `--database-url-env` if needed |
-| Django tries to create `test_...` | Framework adapter | Configure the suite to use the injected database instead of requiring `CREATEDB` |
-| Tests fail after a missing Redis or asset warning | Consumer prerequisite | Prepare the non-Postgres dependency, then rerun |
-| Exit `124` | Session timeout | Narrow or partition the suite, or set a measured larger timeout |
-| Passing tests but `cleanup-failed` | Lifecycle cleanup | Retry `delete-database` with the safe database ID or explicitly run scoped `cleanup_expired` after expiry and inspect the result |
-| Failed database disappeared before inspection | Cleanup policy | Use `on-success` with a sufficient TTL for the next debugging run |
+| `Template exists; use a new version name` | Rebuilding an existing name | Build `orders-v2`; template names are immutable |
+| `permission denied to create database` | Framework creates its own test database | Use the existing-database fixture shown above |
+| Driver cannot connect | Driver ignores the `host` URL parameter, or runs in another container | Use a libpq-based driver, or run tests next to the runner |
+| Shards see each other's rows | Both shards received the same URL | Call `create` once per shard |
+| Copies left after a killed job | `trap` did not run | Wait for the TTL, or run `./pgsandbox reap` |
+| `Choose a short, simple PGSANDBOX_HOME` | State path too long for a Unix socket | Use a short absolute path |
 
-## PR-ready session proof packet
+## FAQ
 
-Record this compact result with a database-dependent change:
+### Does each test run start a new PostgreSQL server?
 
-```text
-Disposable Postgres integration test
-- Target: profile=<profile>, PostgreSQL=<major>, extensions=<list>
-- Command: <executable and args>
-- Status: <session status>, child exit=<code>, elapsed=<duration>
-- Tests: <passed/failed/skipped summary>
-- Retention: policy=<always/on-success/keep>, retained=<yes/no>, expires=<time if retained>
-- Cleanup: attempted=<yes/no>, deleted=<yes/no>, error=<stable code or none>
-- Notes: <prepared dependencies, partition, or retained database inspection>
-```
+Yes. Each run is its own PostgreSQL cluster copied from a stopped template, with its own `postgres` process and socket. Copies start already migrated, and the template is built once per version.
 
-This is enough for a reviewer to tell what ran, where it ran, why it failed, and whether state remains. It does not expose the database URL.
+### Which TTL should CI use?
 
-## Frequently asked questions
+Something longer than your slowest normal run. The `trap` handles normal exits; the TTL and cron `reap` handle killed jobs. The maximum is 10800 seconds.
 
-### What is a disposable Postgres database for integration tests?
+### Should every pytest shard get a separate database?
 
-It is a short-lived database created for one test session, with its own role, known target version, expiry, and cleanup path. It uses real PostgreSQL behavior while preventing the test process from sharing mutable database state with unrelated work.
+Yes, if the shards run at the same time and write data. Use one copy per shard, all from the same template.
 
-### Does PGSandbox start a new Postgres server for every test?
-
-No. PGSandbox uses an existing local or private PostgreSQL server and creates a disposable database and role on it. Choose the profile or managed local major explicitly when compatibility matters.
-
-### Which cleanup policy should CI use?
-
-Use `always` for CI and unattended agent runs. Use `on-success` during debugging when a failed database should remain available until explicit deletion or an expired-cleanup call.
-
-### Can Django use the injected sandbox database?
-
-Yes, but the repository should adapt Django's test settings so the runner uses the existing injected database instead of trying to create a separate `test_...` database. The sandbox role intentionally lacks `CREATEDB`.
-
-### Should every test partition get a separate database?
-
-Only when the isolation or parallelism benefit repays repeated setup. Measure a monolithic session and stable partitions on the same runner. One database per suite is often faster; partitions make failures smaller and can reduce peak memory.
+The examples in this post were tested on December 18, 2026 with the PGSandbox runner and PostgreSQL 17.12 on Linux, Python 3.14, pytest 9.2.0, psycopg 3.3.10, Django 6.1.4 and pytest-django 4.14.0. The GitHub Actions job and the hosted API were not tested.

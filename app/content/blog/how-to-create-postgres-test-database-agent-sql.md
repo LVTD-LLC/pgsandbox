@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-02"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 When the database must wrap a repository test process rather than a sequence of MCP calls, use the [one-shot disposable Postgres integration-test workflow](/blog/run-integration-tests-disposable-postgres-database/). It covers injected connection variables, child exit semantics, cleanup policies, structured results, and suite partitioning.
 
 To create a Postgres test database for agent-generated SQL, create a fresh database for the task, run migrations or load a known source state, give the agent a scoped database role, execute generated SQL only inside that database, capture the result, and delete the database when the task is done.

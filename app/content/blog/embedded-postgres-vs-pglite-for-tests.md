@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-12-11"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 "Embedded Postgres" means two different things, and the difference decides which tests you can trust.
 
 **PGlite** is Postgres compiled to WebAssembly and loaded as a JavaScript library. It runs inside your Node, Bun, Deno, or browser process, with no server to start. **Embedded-postgres libraries** for Go, Java, Node, and Rust do something else: they download or bundle real PostgreSQL binaries and start a normal server process for your tests, on a free port, with cleanup when the test ends.

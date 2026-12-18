@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-08-24"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test PostgreSQL `LISTEN`/`NOTIFY` workflows with two independent connections and explicit transaction checkpoints. Register the listener before sending, prove that committed notifications arrive, prove that rolled-back notifications do not, assert the channel and payload, test duplicate folding, and put a deadline around every wait.
 
 A test that sends one notification and prints what it receives is too weak. It can pass while the listener registration races the sender, the application publishes before commit, a rollback leaks an event, or the test hangs forever when delivery fails. This guide turns those failure modes into a **Notification Delivery Proof** that a coding agent can run in a disposable database and summarize in a PR.

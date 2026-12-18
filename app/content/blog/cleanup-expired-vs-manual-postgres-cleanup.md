@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-12"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Use `cleanup_expired` when the resource was created by PGSandbox and still exists in PGSandbox metadata. Use manual Postgres cleanup only as a scoped fallback when the metadata path is unavailable, corrupted, or you need to remove resources outside PGSandbox's ownership boundary.
 
 That is the practical answer for stale coding-agent sandboxes. `cleanup_expired` is a safer default because it selects from tracked sandbox records, supports dry runs, and preserves the same owner/label/TTL model used at creation time. Manual SQL is powerful, but it shifts the burden back to the operator: prove the database, role, active connections, ownership, and dependencies before dropping anything.

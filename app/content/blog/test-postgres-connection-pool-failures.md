@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-24"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Postgres connection pool testing should verify two different failures: a request waiting too long for an application-pool client, and an established client becoming unusable after its PostgreSQL backend disappears. This guide uses node-postgres with a deliberately tiny pool, bounded acquisition timeouts, observable pool counters, and a disposable database. Then it verifies that the pool serves a new query after each failure.
 
 Do not test this by opening connections until a shared PostgreSQL server refuses them. PostgreSQL connection-slot exhaustion is a cluster-wide condition. A safe repository test can saturate its own two-client pool without consuming every server slot, terminate only a backend owned by its sandbox role, and leave cleanup to the sandbox lifecycle.

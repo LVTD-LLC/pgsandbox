@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-07"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 To review agent-generated SQL with a Postgres EXPLAIN plan, run the query plan inside a disposable sandbox before executing the SQL against shared state. Use `EXPLAIN (FORMAT JSON)` for machine-readable evidence, check the scan and join shape, compare estimated rows against the expected task, and only run bounded SQL proof after the plan matches the intent.
 
 That workflow matters because a coding agent can produce syntactically valid SQL that is still wrong for the database. It may scan more rows than expected, miss an obvious index, join through the wrong relation, or turn a small review task into a broad data read. A plan review gives the human and the agent a compact checkpoint before execution becomes the proof.

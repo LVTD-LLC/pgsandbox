@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-27"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test a Postgres savepoint by doing useful work before it, creating provisional work after it, forcing a real statement error, and proving that `ROLLBACK TO SAVEPOINT` removes only the provisional unit. Then continue the same outer transaction, commit it, and verify the final rows from a new connection.
 
 That sequence matters. A test that runs `SAVEPOINT` followed immediately by `ROLLBACK TO SAVEPOINT` proves the syntax, but it does not prove error recovery. A useful integration test should observe the failed transaction state, recover through the named savepoint, preserve earlier work, discard later work, and finish with an explicit final-state assertion.

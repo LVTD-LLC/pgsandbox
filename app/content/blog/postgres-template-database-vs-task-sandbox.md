@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-05"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 A Postgres template database is a source database copied by `CREATE DATABASE ... TEMPLATE ...`. A task sandbox is a short-lived database and role created for one unit of work. Use a native Postgres template when trusted database operators need fast local copies of a static state. Use task sandboxes when coding agents need scoped credentials, bounded proof, TTL metadata, and cleanup.
 
 The distinction matters because "template" can mean two different things in agent workflows.

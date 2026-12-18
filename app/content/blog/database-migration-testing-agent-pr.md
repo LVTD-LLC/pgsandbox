@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-05"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Database migration testing before an agent opens a pull request means running the migration against a disposable Postgres database, capturing the schema change, checking the data edge cases, and cleaning up the database before review. The proof should show the command, target database, schema diff, bounded output, and cleanup result.
 
 For a complete repository command that needs database creation, connection injection, process supervision, and cleanup as one lifecycle, follow the [disposable Postgres integration-test session guide](/blog/run-integration-tests-disposable-postgres-database/). Use the migration-specific workflow below when schema and data evidence are the subject of review.

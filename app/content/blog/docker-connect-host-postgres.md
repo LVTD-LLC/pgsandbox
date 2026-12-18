@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-18"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 To connect a Docker container to PostgreSQL running on the host, use `host.docker.internal` instead of `localhost`. Docker Desktop provides that hostname. On native Linux Docker Engine, map it with `host.docker.internal:host-gateway` and verify that PostgreSQL listens beyond loopback; the name mapping alone cannot reach a server bound only to `127.0.0.1`. Then confirm that `pg_hba.conf` allows the actual client source address.
 
 Do not treat the hostname swap as the entire fix. A resolved name proves only that the container can find an address. It does not prove that PostgreSQL is listening there, that a firewall allows the route, that HBA rules match, or that the role can connect to the intended database.

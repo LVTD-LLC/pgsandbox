@@ -1,42 +1,28 @@
 +++
-title = "Testcontainers vs Disposable Postgres Sandboxes for Agent Work"
+title = "Testcontainers vs Disposable Postgres Sandboxes"
 slug = "testcontainers-vs-disposable-postgres-sandboxes"
-description = "Compare Testcontainers Postgres with task-scoped disposable Postgres sandboxes when coding agents need real database proof, scoped credentials, and cleanup."
+description = "Testcontainers Postgres and PGSandbox both give each test run a full, throwaway PostgreSQL server. Compare setup, Docker needs, migrations, cleanup and limits."
 author = "PGSandbox Team"
 date = "2026-07-03"
 draft = false
 +++
-Testcontainers and disposable Postgres sandboxes both give software work a temporary database boundary. Use Testcontainers when the unit of isolation should be a whole service container attached to a test suite. Use a disposable Postgres sandbox when a coding agent needs one task database, one scoped role, bounded SQL tools, and a cleanup record inside a managed local Postgres cluster or an explicit Postgres host you control.
+Testcontainers and PGSandbox both give a test run its own full PostgreSQL server that disappears afterwards. Testcontainers starts that server from a Docker image inside your test code. PGSandbox copies a prebuilt cluster template on a Linux host with no Docker involved, so the schema and fixtures are already in place when the run starts.
 
-That distinction matters because an agent workflow is not the same as a normal integration test.
+Choose Testcontainers when your tests already run Docker or need other services next to Postgres. Choose a disposable sandbox when you only need PostgreSQL, Docker is unavailable or unwanted, or replaying migrations at the start of every run is the slow part.
 
-A test runner starts from code the team already trusts. A coding agent may generate a migration, write SQL, inspect schema, run commands, and summarize proof in a pull request. The database boundary has to answer a different question: where can this agent be wrong without touching shared development state or leaking more data than the task needs?
+| Need | Better fit |
+| --- | --- |
+| Postgres plus Redis, Kafka or other services in one test | Testcontainers |
+| Tests already run with a Docker runtime available | Testcontainers |
+| No Docker on the CI runner or developer machine | PGSandbox runner |
+| Every run should start with migrations and seed data already applied | PGSandbox template |
+| A trusted agent or script needs a short-lived connection string | PGSandbox runner |
 
-Here is the short version:
+## What Testcontainers gives you
 
-| Need | Better fit | Why |
-| --- | --- | --- |
-| Run application integration tests against a real Postgres service | Testcontainers | The test suite owns the container lifecycle and dependency wiring. |
-| Let an MCP client create a task database for one agent job | Disposable Postgres sandbox | The agent receives a scoped database and tool contract, not Docker control. |
-| Reproduce local dev dependencies in CI | Testcontainers | It starts real dependencies from code and fits common test frameworks. |
-| Validate generated SQL or migrations with bounded output | Disposable Postgres sandbox | The proof record can track database id, role, SQL, schema diff, and cleanup. |
-| Avoid requiring Docker on the agent path | Disposable Postgres sandbox | The sandbox can use local, container-local, VPS, or private Postgres hosts. |
+Testcontainers is a library for tests that need real dependencies instead of mocks or in-memory substitutes, wrapped in Docker containers ([getting started](https://testcontainers.com/getting-started/)). The Postgres module starts a PostgreSQL container from test code and hands you its connection details.
 
-For agent work, the stronger boundary is often not "one container per test." It is "one database, one role, one task, one cleanup record." Testcontainers isolates the service process. A PGSandbox-style sandbox isolates the authority the agent gets inside an existing Postgres control plane.
-
-## What Testcontainers is good at
-
-Testcontainers is built for tests that need real dependencies. Its getting-started docs describe using real services instead of mocks or in-memory substitutes, wrapped in Docker containers (https://testcontainers.com/getting-started/). The Postgres module starts a PostgreSQL container from application test code, and the Java docs show the pattern directly with `PostgreSQLContainer` (https://java.testcontainers.org/modules/databases/postgres/).
-
-That is a good answer to a common testing problem: your application behaves differently against H2, SQLite, or hand-rolled fake services than it does against Postgres. A containerized Postgres service gives the test suite a real wire protocol, real extensions, real SQL parsing, and a clean dependency boundary.
-
-Testcontainers also fits how developers already think about test code. The test class defines the dependency. The framework starts it, provides a connection string, and stops it after the relevant test scope. The Testcontainers JUnit 5 lifecycle guide explains that static containers can be started once for a test class, while instance containers can start before each test method and stop afterward (https://testcontainers.com/guides/testcontainers-container-lifecycle/).
-
-For ordinary integration tests, that is exactly the right abstraction. The test is the owner. The container is the fixture.
-
-## What a Testcontainers Postgres setup looks like
-
-If you searched for "testcontainers postgres", you probably want the setup itself. The official [PostgreSQL module page](https://testcontainers.com/modules/postgresql/) lists one dependency and one start call per language. Two of them:
+The official [PostgreSQL module page](https://testcontainers.com/modules/postgresql/) lists one dependency and one start call per language. Two of them:
 
 ```bash
 pip install testcontainers[postgres]
@@ -55,157 +41,165 @@ npm install @testcontainers/postgresql --save-dev
 const container = await new PostgreSqlContainer("postgres:13.3-alpine").start();
 ```
 
-The same page covers Java, Go, .NET and Rust. In every language, the pattern makes the same assumptions:
+The same page covers Java, Go, .NET and Rust. Every variant makes the same assumptions:
 
-- A Docker-compatible runtime is reachable from the test process.
-- The image tag in code decides the PostgreSQL version, and the runtime pulls the image if it is not cached.
-- Each container is a full PostgreSQL server. Test code reads the connection details from the container object.
+- A Docker-compatible runtime is reachable from the test process. Testcontainers for Java documents this requirement, with local Docker or Testcontainers Cloud as options ([supported environments](https://java.testcontainers.org/supported_docker_environment/)).
+- The image tag in code decides the PostgreSQL version. The runtime pulls the image if it is not cached.
+- Each container is a full PostgreSQL server that starts empty. Your test setup applies the schema.
 - The container stops when the `with` block, test scope or explicit `stop()` call ends.
 
-For a test suite that already runs Docker, that is a short and reliable setup. If Docker is the part you want to avoid, and the test only needs PostgreSQL, PGSandbox has a similar one-shot boundary on the managed local cluster:
+The lifecycle follows test code. The JUnit 5 lifecycle guide explains that a static container starts once per test class, while an instance container starts before each test method and stops afterwards ([container lifecycle](https://testcontainers.com/guides/testcontainers-container-lifecycle/)). You can also call `start()` and `stop()` yourself ([manual lifecycle control](https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/)).
+
+For an integration suite that already has Docker, this setup is short and reliable. The test is the owner and the container is the fixture.
+
+## What a disposable PGSandbox cluster gives you
+
+PGSandbox gives each run a fresh PostgreSQL cluster copied from a template. In PostgreSQL terms, a cluster is the collection of databases managed by one running server instance ([creating a database cluster](https://www.postgresql.org/docs/current/creating-cluster.html)). So the unit is the same as in Testcontainers: a whole server, not a database inside someone else's server.
+
+There are two ways to run it:
+
+1. The open-source [runner](https://github.com/LVTD-LLC/pgsandbox), a single Python script called `./pgsandbox`. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and the PostgreSQL server tools. `PGBIN` points at those tools and defaults to `/usr/lib/postgresql/17/bin`. The runner's CI covers PostgreSQL 16, 17 and 18.
+2. The hosted API at pgsandbox.dev, currently in beta, used through the `./pg-cloud` wrapper in the same repo.
+
+The differences from Testcontainers are on the setup side:
+
+- **No Docker.** The runner starts an ordinary `postgres` process from the server tools on the host.
+- **Template first.** You build a template once from your migration and seed files. Each run copies that stopped cluster, so it starts with the schema and fixtures already applied.
+- **PostgreSQL only.** There are no other services. If a test needs Redis next to Postgres, the sandbox does not start it.
+
+## The runner flow
+
+Build the template once per template version:
 
 ```bash
-pgsandbox with-database --cleanup always -- python -m pytest tests/integration
+export PGBIN=/usr/lib/postgresql/17/bin
+./pgsandbox build orders-v1 migrations/*.sql seed.sql --extension pgcrypto
 ```
 
-PGSandbox creates a database and scoped role, runs the command with `DATABASE_URL`, `PGSANDBOX_DATABASE_URL` and libpq `PG*` variables set, then deletes the database. It keeps the child's nonzero exit code. Use `--cleanup on-success` to keep a failed database for debugging. This is not a drop-in replacement. Test code reads an environment variable instead of a container object, you get no extra services, and you pick the PostgreSQL major with `--postgres-version` instead of an image tag. The [integration test guide](/blog/run-integration-tests-disposable-postgres-database/) covers the full workflow.
+Each SQL file runs in its own `psql` session with `ON_ERROR_STOP`, in order, as the non-superuser `sandbox` role. Extensions are created first, as superuser. The runner accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp` for `--extension`, provided the server packages are installed. The [templates guide](/docs/templates) covers naming and versioning.
 
-## Where Testcontainers is awkward for agent database work
+Then create one copy per test run:
 
-Agent database work has a different owner: the task, not the test suite.
+```bash
+run=$(./pgsandbox create orders-v1)            # prints JSON {"id","url","expires"}
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")    # never log it
+npm test
+```
 
-If a coding agent is asked to fix a migration, it may need a database before a test file exists. If it is asked to inspect a schema bug, it may need a database while reading the repo. If it generates SQL, a human reviewer needs a proof record that says what ran, where it ran, under which role, what came back, and whether cleanup happened.
+`create` copies the template cluster with `cp -a --reflink=auto`. That is copy-on-write on filesystems that support reflinks and a full copy elsewhere. The copy gets its own `postgres` process with no TCP listener, only a private Unix socket in a directory with mode 0700. The runner sets a random SCRAM password for the `sandbox` login role and prints the connection URL.
 
-Testcontainers can be part of that story, especially in Java, .NET, Go, Node, Python, Rust, and other projects that already test with it. But it does not give the agent a database lifecycle API by itself. It gives the application or test harness a way to start containers.
+The `trap` deletes the run when the shell exits, whether the tests pass or fail. Your test code reads `DATABASE_URL` instead of a container object.
 
-The difference shows up in four places.
+## Cleanup and TTL
 
-First, the agent may not need Docker authority. Testcontainers for Java says it needs a Docker-API compatible container runtime, such as local Docker or Testcontainers Cloud (https://java.testcontainers.org/supported_docker_environment/). That is normal for integration tests. It is a larger permission surface for an MCP client whose job is only to prove a migration or query.
+In Testcontainers, cleanup is tied to the test lifecycle. When the process exits, the container is stopped.
 
-Second, the container boundary can be too large. A container gives you a whole Postgres server process. The agent often needs a smaller unit: a database and role inside a known Postgres host. If the host is already local, private, or container-local, creating another server may add work without improving the proof.
+The runner has three layers:
 
-Third, lifecycle is tied to test code unless you build extra orchestration. Testcontainers docs support manual `start()` and `stop()` calls, and the classes implement `AutoCloseable` so code can stop containers at the right time (https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/). That is useful, but a coding agent still needs a clear task-level policy for what it may create, list, reuse, and delete.
+- `./pgsandbox delete ID` stops and removes a run. The `trap` above calls it.
+- Every run has a deadline. `--ttl SECONDS` accepts 1 to 10800 and defaults to 10800, three hours. A detached timer stops and deletes the run when the deadline passes, even if your script never called `delete`.
+- `./pgsandbox reap` removes expired runs. Schedule it in cron as a fallback for reboots or interrupted timers:
 
-Fourth, reusable containers are intentionally a special case. The Testcontainers Java reuse docs say the feature keeps containers running across executions with the same configuration and requires manual opt-in, manual start, and no direct or indirect stop call (https://java.testcontainers.org/features/reuse/). Reuse can speed local loops, but it weakens the "fresh task boundary" story unless the workflow also resets state carefully.
+```
+* * * * * /opt/pgsandbox/pgsandbox reap
+```
 
-## What disposable Postgres sandboxes optimize for
+Templates persist until you remove them. The [expiry docs](/docs/expiry) cover the details.
 
-A disposable Postgres sandbox optimizes for task-scoped database authority.
+## Migrations: replay every run, or build once
 
-PostgreSQL already has the primitives. `CREATE DATABASE` creates a database, and the official docs say the executing role must be a superuser or have the `CREATEDB` privilege (https://www.postgresql.org/docs/current/sql-createdatabase.html). The database owner can later remove the database and its objects, according to PostgreSQL's database creation docs (https://www.postgresql.org/docs/current/manage-ag-createdb.html). `DROP DATABASE` removes the database catalog entries and data directory, but it cannot be run while connected to the target database (https://www.postgresql.org/docs/current/sql-dropdatabase.html).
+This is the biggest practical difference.
 
-Those are powerful operations. An agent should not improvise them with a shared admin URL.
+A Testcontainers Postgres container starts as an empty server. Most suites then run their migration tool or an init script before the first test. That keeps the setup honest, but the work repeats on every run and grows with the migration history.
 
-PGSandbox wraps that lifecycle in a narrow MCP tool surface. The [MCP tool contract](https://pgsandbox.dev/docs/mcp-tools/) exposes database lifecycle actions such as creating, cloning, listing, deleting, cleaning up, running bounded SQL, and describing schema. The [architecture docs](https://pgsandbox.dev/docs/architecture/) describe the local-first resource model: one sandbox database, one scoped login role, TTL metadata, and cleanup tied to resources PGSandbox created.
+A PGSandbox template moves that work to build time. Every `create` starts from a cluster where the migrations and seed data have already run. The trade-off is versioning. A template name cannot be rebuilt:
 
-That is the product-led difference. PGSandbox does not try to replace Testcontainers as a test framework dependency tool. It gives a coding agent a safer database workbench through MCP.
+```text
+Template exists; use a new version name
+```
 
-## The comparison that matters
+When a migration, fixture, extension or PostgreSQL major version changes, build a new template such as `orders-v2`. One approach is to derive the name from a hash of the migration files, so CI builds a new template only when they change.
 
-The useful comparison is not "containers vs databases." It is "which boundary matches the job?"
+If you want to verify the migrations themselves, keep a job that replays them on an empty server. The [migration testing guide](/blog/database-migration-testing-agent-pr/) covers that check.
 
-| Dimension | Testcontainers Postgres | Disposable Postgres sandbox |
+## Isolation and permissions
+
+Both tools isolate at the server level. Two Testcontainers containers share nothing but the Docker host. Two PGSandbox runs share nothing but the template they were copied from and the host they run on.
+
+We checked this with the runner and PostgreSQL 17.12 for this post. We created two copies of a template with two seed rows, deleted every row in the first copy, and the second copy still had two rows. Because each run is a whole cluster, cluster-wide objects such as roles and server settings belong to that run alone.
+
+Inside a run, tests connect as `sandbox`, which is not a superuser and owns the `postgres` database:
+
+```sql
+select current_user, rolsuper from pg_roles where rolname = current_user;
+--  sandbox | f
+
+create database scratch;
+-- ERROR:  permission denied to create database
+```
+
+Testcontainers images usually give you the superuser `postgres` role, or one you configure. If your tests create extra databases, change server settings or need superuser features, check whether that still works as `sandbox` before you switch. PostgreSQL's [`CREATE DATABASE` docs](https://www.postgresql.org/docs/current/sql-createdatabase.html) explain that the caller needs superuser or `CREATEDB`.
+
+## The hosted option
+
+If the machine running tests is not Linux, or you do not want to install PostgreSQL server tools, the hosted API runs the same model on PGSandbox workers:
+
+```bash
+./pg-cloud --version 17 --extension pgcrypto -- psql -c 'select version()'
+./pg-cloud --template orders-v1 --ttl 900 -- npm test
+```
+
+The wrapper needs `uv` and a `PGSANDBOX_API_KEY` from your account settings. It provisions a database and sets `DATABASE_URL` and the libpq variables such as `PGHOST` and `PGPORT` for the child command. It bridges a private loopback port to the worker over an authenticated WebSocket on HTTPS, so there is no public database port and no SSH key. It requests deletion even when the tests fail.
+
+The beta has firm limits: 3 live databases and 5 stored templates per account, 1 MiB requests, 320 MiB of temporary storage per cluster, and the extensions `pgcrypto`, `uuid-ossp`, `hstore`, `citext`, `pg_trgm` and `btree_gist`. Running databases may be lost during maintenance, and HTTP 429 responses should be retried with backoff. See the [API docs](/docs/api) before wiring it into CI.
+
+## Side-by-side
+
+| Dimension | Testcontainers Postgres | PGSandbox |
 | --- | --- | --- |
-| Primary owner | Test code or application harness | Agent task or MCP workflow |
-| Isolation unit | Containerized Postgres service | Database plus scoped role |
-| Runtime dependency | Docker-compatible container runtime | Managed local PostgreSQL by default; optional explicit external profile |
-| Best use | Integration tests with real dependencies | Agent SQL, migrations, schema proof, bug repros |
-| Credential shape | Connection details from the container | Scoped role for one sandbox database |
-| Cleanup model | Container lifecycle from test framework or manual code | Metadata-backed delete; explicit cleanup of expired sandboxes |
-| Proof artifact | Test result, logs, framework output | Sandbox id, role, SQL/command result, schema diff, cleanup status |
+| Unit of isolation | Full server in a container | Full cluster copied from a template |
+| Runtime needed | Docker-compatible container runtime | Linux, Python 3, coreutils, PostgreSQL server tools; or the hosted beta |
+| Version choice | Image tag in code | `PGBIN` on the runner; `--version` 16, 17 or 18 when hosted |
+| Starting state | Empty server; tests apply schema | Template with migrations and seed applied |
+| Connection | Read from the container object | `DATABASE_URL` from `create` or set by `pg-cloud` |
+| Login role | Usually superuser | Non-superuser `sandbox` |
+| Cleanup | Test scope or `stop()` | `delete`, TTL timer, `reap` in cron |
+| Other services | Any container image | PostgreSQL only |
 
-For PGSandbox, you do not need to configure an external Postgres host to get started. Setup prepares the managed local cluster and can install missing PostgreSQL binaries through a supported package manager when available. If that installation path is unavailable, install the binaries manually. An external profile is optional; PGSandbox is not a hosted database service. Start with the [install guide](/docs/install/), then verify the runtime with `pgsandbox doctor` and `pgsandbox smoke-test`.
+## Limits to know before switching
 
-TTL marks when a sandbox expires; it is not a background deletion timer. Call `cleanup_expired` explicitly or arrange a user-owned scheduler, and verify cleanup in the task proof.
+- **Linux only.** The runner needs a Linux host and runs as a non-root user.
+- **Trusted single account.** The runner is built for one trusted Linux account with trusted inputs. It is not a multi-tenant service for untrusted code. Use synthetic data only, never production data or secrets.
+- **Extensions.** The runner accepts four extensions. The hosted beta accepts six.
+- **No extra services.** Keep Testcontainers for tests that need more than Postgres.
+- **Agents.** The MCP endpoint at pgsandbox.dev currently has only a `get_account` tool. It does not create databases. To give a trusted agent a database, create a short-lived run with the runner and pass it the connection string. The [MCP docs](/docs/mcp) describe what exists today.
 
-Neither side wins every row. Testcontainers is the better default when the test suite should own a realistic dependency graph. Disposable sandboxes are the better default when the agent needs a controlled place to execute database work and a reviewer needs task-level evidence.
+## Using both
 
-## Use Testcontainers when the test suite owns the dependency
+They do not compete for every job. A common split is to keep Testcontainers for the suites that start several services, and move Postgres-only integration tests to template copies so they skip Docker and migration replay. Both hand the test process a connection string, so the test code changes little. Often only the fixture that produces the URL changes.
 
-Use Testcontainers when you are writing or running tests and the database is a dependency of those tests.
-
-Good examples:
-
-1. A Spring Boot repository test needs real PostgreSQL behavior.
-2. A service integration test needs Postgres plus Redis or Kafka.
-3. CI should start the same dependency shape each run.
-4. Developers should run tests from an IDE without installing Postgres locally.
-
-In these cases, a container is a clean fixture. The test framework controls startup and teardown. The application gets a connection string. The test result is the proof.
-
-You can still use an agent to write or repair these tests. The important point is that the agent should operate through the test harness, not gain open-ended Docker authority unless the workflow explicitly permits it.
-
-## Use disposable Postgres sandboxes when the agent owns the task
-
-Use a disposable Postgres sandbox when the database is part of the agent's proof loop.
-
-Good examples:
-
-1. The agent generated a migration and needs to run it against a real database.
-2. The agent needs to test a SQL patch before opening a pull request.
-3. The task needs a clone or schema-shaped database, but not a new Postgres server.
-4. The reviewer needs a compact record of what database state changed.
-5. Cleanup should be tied to sandbox metadata, not to a test class lifecycle.
-
-For migration-heavy agent work, the [database migration testing workflow](https://pgsandbox.dev/blog/database-migration-testing-agent-pr/) is the more specific version of this pattern: create a sandbox, run the repo migration command, capture the schema diff, test risky data rows, and put the proof in the PR.
-
-That is the workflow behind the [Postgres test database guide](https://pgsandbox.dev/blog/how-to-create-postgres-test-database-agent-sql/). Create a task database, apply the needed schema, seed or clone the smallest useful state, run generated SQL with bounded output, record the result, and delete the database and role.
-
-PGSandbox makes that loop available to MCP clients without requiring the agent to start Docker, bind `localhost:5432`, or handle raw admin credentials. The [install guide](https://pgsandbox.dev/docs/install/) covers the local-first setup and explicitly keeps existing Docker or developer Postgres services on port `5432` out of the way.
-
-## Can you use both?
-
-Yes. They solve different layers.
-
-A team can use Testcontainers for the application test suite and PGSandbox for agent task proof. For example:
-
-1. The agent creates a PGSandbox database for the task.
-2. It runs migrations or seed commands against that sandbox.
-3. It validates generated SQL with bounded `run_sql`.
-4. It edits or adds application tests that use Testcontainers.
-5. CI later runs the official test suite with Testcontainers.
-
-That split is healthy. The sandbox gives the agent a fast, task-scoped proof environment while it works. Testcontainers gives the repo a durable test harness after the code is committed.
-
-The inverse can also work. If the repo already has a mature Testcontainers setup, the agent can use the test command as the proof and avoid creating a separate sandbox. The deciding question is whether the existing test harness can answer the database question. If it can, use it. If it cannot, give the agent a smaller database workbench instead of broadening its access to shared state.
-
-If your Django suite needs only PostgreSQL, a database per CI shard is another option. The [pytest shard walkthrough](/blog/run-integration-tests-disposable-postgres-database/#run-pytest-shards-on-separate-databases) shows how to run each shard in its own session and check that its database was deleted. Keep Testcontainers when the test needs to start other services alongside Postgres.
-
-If the goal is avoiding Docker entirely, compare in-process and embedded options too. The [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests/) explains when PGlite's single connection is enough and when a test needs a real server process.
-
-## Decision checklist
-
-Ask these questions before choosing the boundary:
-
-| Question | If yes | If no |
-| --- | --- | --- |
-| Is this primarily an application integration test? | Use Testcontainers. | Consider a task sandbox. |
-| Does the agent need to run SQL before a test harness exists? | Use a disposable sandbox. | Let the test harness own it. |
-| Does the workflow require Docker control? | Testcontainers may be appropriate. | Keep the boundary inside Postgres. |
-| Do you need a database-level proof record for a PR? | Use a sandbox with metadata. | A test result may be enough. |
-| Does state need to survive across several agent tool calls but disappear after the task? | Use a sandbox with explicit cleanup after the task. | A per-test container may be cleaner. |
-| Are you validating several services together? | Use Testcontainers. | A Postgres-only sandbox may be simpler. |
-
-The main mistake is picking the tool because the keyword sounds close. "Disposable" appears in both patterns, but the disposable thing is different. In Testcontainers, the disposable thing is usually a service container. In PGSandbox, it is the database authority granted to a task.
+For a step-by-step version of the PGSandbox side, see [running integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database/). If you want to avoid a server process entirely, the [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests/) compares in-process options.
 
 ## FAQ
 
 ### Is PGSandbox a replacement for Testcontainers?
 
-No. Testcontainers is a strong fit for application tests that need real dependency containers. PGSandbox is for coding-agent database workflows where the useful boundary is a task-scoped Postgres database, scoped role, bounded SQL execution, and cleanup metadata.
+For Postgres-only tests on Linux, it can be. For tests that need other containers, no. Testcontainers manages any image, and PGSandbox manages PostgreSQL clusters only.
 
-### Should coding agents run Testcontainers?
+### Do I need Docker for PGSandbox?
 
-Sometimes. If the repo already uses Testcontainers and the task is to make the test suite pass, running that test command can be the right proof. Avoid giving the agent broad Docker authority when the task only needs a database-level sandbox.
+No. The runner starts PostgreSQL from the server tools installed on the host. The hosted option runs on PGSandbox workers and needs only the `pg-cloud` wrapper and an API key.
 
-### Is a Postgres sandbox faster than Testcontainers?
+### Is it faster than Testcontainers?
 
-It depends on the host, schema, data size, and test shape. The better reason to choose a sandbox is not generic speed. It is authority shape: one database and role for one task, with a cleanup path and proof record.
+That depends on your disk, reflink support, template size and how long your migrations take. Measure on your own CI. The structural difference is that a template copy skips the migration replay, and the runner skips the image pull and container startup.
 
-### Can a disposable sandbox use a Postgres server that runs in Docker?
+### Can I use Testcontainers' container reuse instead?
 
-Yes. PGSandbox can point at an explicit Postgres host you control, including a container-local development Postgres, as long as the admin profile is configured deliberately. PGSandbox itself does not install or manage Docker.
+Testcontainers for Java can keep containers running between executions, but the feature needs manual opt-in and no stop call ([reuse docs](https://java.testcontainers.org/features/reuse/)). State then carries over between runs unless you reset it. A template copy gives each run a fresh starting state.
 
-### Which one should I put in a pull request note?
+### Where do I start?
 
-For Testcontainers, link the test command and result. For a disposable sandbox, link the proof record: sandbox id, command or SQL, bounded output, schema diff when relevant, and cleanup status. Never paste an unmasked database URL.
+Read [getting started](/docs/getting-started), build a template from your migration files, and wrap one test command with `create`, `trap` and `delete`. To try the hosted beta, [sign up](/sign-up) for an API key.

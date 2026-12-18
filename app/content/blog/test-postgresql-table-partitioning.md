@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-08-07"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test PostgreSQL table partitioning with a six-gate proof: declaration, exact boundary routing, row movement, pruning, attach/detach lifecycle, and cleanup. Run a deterministic correctness fixture in a disposable database, benchmark representative data separately, then verify that the sandbox was deleted.
 
 A query returning the right rows does not prove the partition design is correct. The same result can hide an unintended default-partition route, a missing leaf, a boundary error, or a plan that scans every partition. A migration can also route inserts correctly while failing later when an update crosses a boundary or an operator attaches the next partition.

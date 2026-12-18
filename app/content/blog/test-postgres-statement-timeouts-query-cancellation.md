@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-26"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test Postgres query cancellation as three separate controls: the server's `statement_timeout`, the driver's explicit cancel request, and the outer test-process deadline. Force each database path against real PostgreSQL, classify successful cancellation with SQLSTATE `57014`, then prove whether the connection needs a rollback before reuse.
 
 A useful test must also record which control fired. PostgreSQL maps both a statement timeout and a successful client cancel to `57014` (`query_canceled`). The code alone identifies the database condition, not the origin. Your harness supplies that missing provenance from the control it deliberately activated.

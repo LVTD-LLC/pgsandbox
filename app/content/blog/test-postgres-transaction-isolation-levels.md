@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-30"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test PostgreSQL transaction isolation levels with controlled two-connection schedules, not sleeps or a single happy-path transaction. A useful proof should make Read Committed observe a concurrent commit, make Repeatable Read preserve its earlier snapshot, and make Serializable reject a write-skew result that Repeatable Read allows.
 
 Those outcomes answer different questions. Snapshot stability tells you whether repeated reads can change. Serializable safety tells you whether the final committed state could have come from some one-at-a-time execution. Treating both as "stronger isolation" hides the application invariant you actually need.

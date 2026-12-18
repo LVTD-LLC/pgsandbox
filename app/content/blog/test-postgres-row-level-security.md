@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-28"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test Postgres row-level security (RLS) with two tenants, the same login role your application or agent actually uses, and both positive and negative assertions. Prove that each tenant can read and write its own rows, cannot read or write another tenant's rows, and loses its transaction-scoped tenant context after commit.
 
 There is one extra trap in a disposable PGSandbox database: the generated sandbox role owns the database and usually owns the tables it creates. PostgreSQL table owners normally bypass RLS. A test can therefore appear to validate a policy while never running through it. Use `FORCE ROW LEVEL SECURITY`, then assert `row_security_active()` before trusting any result.

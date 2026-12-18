@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-29"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test Postgres advisory locks with two independent connections, a fixed application key, and nonblocking `pg_try_advisory_*` calls. The proof should show one connection acquiring the lock, the other being denied, the lock appearing in `pg_locks`, and the resource becoming available at the exact boundary promised by the lock type.
 
 That last check catches lock-lifetime bugs. A session-level advisory lock survives transaction rollback and remains held until it is explicitly unlocked or the connection ends. A transaction-level advisory lock is released automatically when its transaction commits or rolls back. A test that asserts only the first successful acquisition cannot distinguish those lifetimes.

@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-06-30"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 To clone a Postgres database safely for an AI coding agent, read from the source with `pg_dump`, restore into a newly created disposable database with `pg_restore`, run task SQL only against the sandbox role, and delete the sandbox when the task is done. The source database should be treated as read-only during the clone path.
 
 That distinction matters. "Postgres clone database" tutorials often stop at the mechanics: dump here, restore there, fix owners if needed. For agent workflows, the mechanics are only half the job. The safer workflow also answers ownership, credential scope, cleanup, and what data shape the agent is allowed to see.

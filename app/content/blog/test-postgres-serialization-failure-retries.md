@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-25"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 When PostgreSQL returns SQLSTATE `40001`, retry the complete transaction from a fresh snapshot. Catch the error around the whole unit of work, roll back, rerun every decision-making read and write, and trust the result only after commit. Retrying the last statement can reuse a decision made from the aborted transaction's stale view.
 
 The test should prove more than "the second attempt passed." It should force a real conflict, identify `40001` without matching English text, show that one initial attempt was rolled back, replay the losing operation, and assert the final business state. PGSandbox MCP's `pgsandbox with-database` command supplies a local disposable database lifecycle so deliberate concurrency does not interfere with shared development work.

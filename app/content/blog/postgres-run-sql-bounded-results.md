@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-08"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 To run agent-generated SQL with bounded Postgres results, create or clone a disposable sandbox, execute the SQL through the sandbox role, set `readonly: true` for read proof, choose a small `rowLimit`, inspect the typed result metadata, and delete the sandbox when the task is finished.
 
 That gives the agent real database feedback without turning the database into an unbounded transcript source. The important boundary is specific: every SQL proof should name the target database, execution authority, read/write intent, returned row budget, result interpretation, and cleanup state.

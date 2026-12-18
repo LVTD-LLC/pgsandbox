@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-15"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 A Postgres sandbox quota should cap how many live task databases one coding-agent owner can hold on a profile. It should not count SQL queries or replace PostgreSQL connection limits. In PGSandbox, set `maxActiveDatabasesPerOwner`, require a stable non-empty `owner` on every create, delete successful sandboxes immediately, and use TTL cleanup for interrupted work.
 
 That distinction matters on a shared developer machine. A single agent loop can create databases faster than a human notices abandoned work, especially when retries start fresh tasks. A quota contains the count before the profile fills with tracked databases and login roles. It does not make those databases cheaper, shorten their lifetime, or limit how many sessions connect to them.

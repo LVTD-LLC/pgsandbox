@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-08-04"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test PostgreSQL deferrable constraints by proving behavior at three distinct boundaries: the statement that creates an invalid state, an explicit `SET CONSTRAINTS ... IMMEDIATE` checkpoint, and transaction commit. Inspect the installed constraint first, test both repair and failure paths, assert SQLSTATE `23503` or `23505`, then verify the final database state.
 
 A test that only inserts rows in a convenient order does not exercise deferral. A test that expects an error without checking *when* it appears can also pass against the wrong constraint mode. The timing boundary is part of the schema contract.

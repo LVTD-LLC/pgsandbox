@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-12-07"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Choose a Postgres MCP server by the job the agent has to do, not by the longest feature list. Answering questions about a database you already run, tuning a production workload, operating a managed cloud instance, and letting an agent apply migrations to a throwaway copy are four different jobs. Most "which Postgres MCP server" confusion comes from treating them as one.
 
 This guide sorts the options people most often compare into those jobs, using each project's own documentation as of December 7, 2026. It is a map of documented scope, not a benchmark or security certification. PGSandbox is our product; it covers one of the four jobs, and the other three are better served by other servers.

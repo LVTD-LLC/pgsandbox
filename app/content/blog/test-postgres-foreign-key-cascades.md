@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-31"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test PostgreSQL foreign key cascades by inspecting the installed constraint, mutating one known parent graph, and querying every affected table before and after rollback. A useful test proves the intended descendants change, unrelated rows survive, invalid references still fail with SQLSTATE `23503`, and the complete operation remains transactional.
 
 Checking only that a parent `DELETE` succeeds is too weak. The database could be missing a child fixture, the migration could have installed `NO ACTION`, or an overly broad cleanup path could delete more than the intended graph. The final state is the contract.

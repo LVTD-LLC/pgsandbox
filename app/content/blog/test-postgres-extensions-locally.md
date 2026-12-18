@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-19"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 To test PostgreSQL extensions locally, first confirm that the selected PostgreSQL profile exposes the extension in `pg_available_extensions`. Create a disposable database with the extension requested, verify its installed version in `pg_extension`, run an application-level behavior check, test the real migration or restore path, capture schema evidence, and delete the sandbox.
 
 Do not stop at `CREATE EXTENSION` succeeding. That proves installation in one database. It does not prove that the extension exists on every target PostgreSQL major, that the application uses it correctly, that a restore can reproduce it, or that the task left no shared state behind.

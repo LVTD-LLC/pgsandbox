@@ -125,11 +125,11 @@ The tuning tools are the reason to choose Postgres MCP Pro, and they are only as
 
 ## Where PGSandbox fits instead
 
-Postgres MCP Pro and PGSandbox answer different questions. Postgres MCP Pro inspects and tunes a database you already run. [PGSandbox](/) gives an agent a new database it is allowed to break: each task gets a tracked database and a scoped login role, `run_sql` returns bounded results, `schema_diff` compares structure before and after a migration, and `delete_database` or `cleanup_expired` removes it afterwards.
+Postgres MCP Pro and PGSandbox answer different questions. Postgres MCP Pro inspects and tunes a database you already run. [PGSandbox](/) gives a test run or a trusted agent a fresh PostgreSQL cluster copied from a prebuilt template. The copy has its own non-superuser login role and a short-lived connection string, and it is deleted when the run ends or its timer expires. PGSandbox is not a database MCP server: its MCP endpoint only checks your account. The agent gets a plain `DATABASE_URL`.
 
 So the safe split is:
 
 - **Questions or tuning on a real database:** Postgres MCP Pro in restricted mode, with a narrowly granted role.
 - **Writes, migrations, seed data, bug reproductions:** a disposable database, not unrestricted mode on a database someone else depends on.
 
-PGSandbox is the wrong choice when you need answers from production data or workload-based index advice; its plans come from whatever you put into the sandbox. The [Postgres MCP server chooser](/blog/which-postgres-mcp-server/) maps the other options by job, and the [safety checklist](/blog/postgres-mcp-server-safety-checklist/) covers credentials and tool scope for any of them. To try the disposable-database side, [install PGSandbox and run a first sandbox](/docs/install/).
+PGSandbox is the wrong choice when you need answers from production data or workload-based index advice; its plans come from whatever you put into the template. The [Postgres MCP server chooser](/blog/which-postgres-mcp-server/) maps the other options by job, and the [safety checklist](/blog/postgres-mcp-server-safety-checklist/) covers credentials and tool scope for any of them. To try the disposable-database side, [run your first test](/docs/getting-started).

@@ -1,324 +1,230 @@
 +++
-title = "How to Use Postgres Schema Snapshots for Agent Migration Reviews"
+title = "Postgres Schema Snapshots for Agent Migration Reviews: pg_dump Before and After"
 slug = "postgres-schema-snapshots-agent-migration-reviews"
-description = "A practical workflow for using Postgres schema snapshots and diffs as review evidence before an agent opens a migration pull request."
+description = "Review an agent's Postgres migration with a schema snapshot: copy a database built from main, run pg_dump --schema-only before and after the migration, and diff the two. Includes what a schema-only dump does and doesn't catch."
 author = "PGSandbox Team"
 date = "2026-07-06"
 draft = false
 +++
-Postgres schema snapshots help a reviewer see what changed before an agent opens a migration pull request. The useful workflow is to capture a named baseline in a disposable database, run the repo's migration command, diff the current schema against that baseline, then include the changed tables, columns, constraints, indexes, extensions, command result, and cleanup state in the PR.
+To review a Postgres migration from a coding agent, take two schema snapshots: run `pg_dump --schema-only` on a throwaway database built from `main`, apply the pull request's migration, dump again, and diff the two files. The diff shows the tables, columns, indexes, constraints, functions and policies the migration actually changed. It shows nothing about data, so pair it with a few targeted checks.
 
-A schema snapshot is not a replacement for migration tests, seed data, or production rollout review. It is the review artifact that makes the migration legible.
+You can do this with any disposable Postgres. This guide uses the open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox) because it gives each run a private copy of a prebuilt template, so the "before" state is always exactly `main`.
 
-The shortest safe loop is:
+## What a schema snapshot is
 
-1. Create or clone a task-scoped Postgres sandbox.
-2. Apply the repo's current schema state.
-3. Create a named schema snapshot such as `before_agent_migration`.
-4. Run the migration command the repo actually uses.
-5. Diff the saved snapshot against the current schema.
-6. Add targeted data checks for the risky cases.
-7. Delete the sandbox and verify the cleanup result; if work is interrupted, explicitly run expired cleanup later.
+A schema snapshot is a text record of a database's structure at one moment. For migration review you want two of them, before and after, taken from the same starting point.
 
-A schema diff is not enough by itself. For agent work, a review-grade schema snapshot ties the diff to a specific sandbox id, scoped role, command array, object counts, bounded output, and cleanup path. That is what lets a human reviewer distinguish "the agent says it ran the migration" from "the agent produced database evidence worth reviewing."
+`pg_dump` already produces one. With `--schema-only` it will "dump only the object definitions (schema), not data" ([pg_dump docs](https://www.postgresql.org/docs/17/app-pgdump.html)). The output is ordinary SQL, so `diff -u` works on it and reviewers can read the result.
 
-PGSandbox exposes that contract directly. The [MCP tool contract](https://pgsandbox.dev/docs/mcp-tools/) includes `create_schema_snapshot`, `list_schema_snapshots`, `diff_schema_snapshot`, `schema_digest`, `schema_diff`, and `validate_schema_change`. The [architecture notes](https://pgsandbox.dev/docs/architecture/) describe the resource model behind those tools: one sandbox database, one scoped role, TTL metadata, and cleanup tied to tracked resources.
+Two flags make the output easier to compare:
 
-## What is a Postgres schema snapshot?
+- `--no-owner` drops the `ALTER ... OWNER` statements. Ownership is the same in every copy, so these lines are noise.
+- `--no-privileges` drops `GRANT` and `REVOKE` commands ([pg_dump docs](https://www.postgresql.org/docs/17/app-pgdump.html)). Keep this flag only if the migration should not touch privileges. More on that below.
 
-A Postgres schema snapshot is a captured description of database structure at a point in time. For migration review, it should include enough metadata to compare tables, columns, constraints, indexes, views, extensions, and other schema objects before and after a change.
+If you prefer, you can query the [system catalogs](https://www.postgresql.org/docs/17/catalogs.html) instead and diff those results. For most reviews `pg_dump` is simpler, and every PostgreSQL install already includes it.
 
-PostgreSQL gives you several places to inspect schema state. Its information schema is a set of views for objects in the current database, and the PostgreSQL docs note that it is SQL-standard and stable compared with implementation-specific catalogs (https://www.postgresql.org/docs/current/information-schema.html). The `columns` view includes table schema, table name, column name, ordinal position, default, nullability, data type, identity, and generated-column fields (https://www.postgresql.org/docs/current/infoschema-columns.html).
+## The workflow
 
-That is useful, but it is not the whole story for Postgres review. PostgreSQL-specific features often need system catalogs or Postgres-specific views. A review artifact should normalize the important parts rather than ask a reviewer to inspect raw catalog queries.
+1. Build a template from the migrations (and synthetic seed data) on `main`.
+2. Create a copy of that template for this run.
+3. Dump the schema.
+4. Run only the migrations the branch adds.
+5. Dump again and diff.
+6. Delete the copy.
 
-In PGSandbox, a schema snapshot is a named local checkpoint for a PGSandbox-owned sandbox. It stores a compact schema digest and metadata under the local PGSandbox state directory. It is explicit by design: create a new snapshot when you want a review baseline, diff it when the migration has run, and delete it when it no longer has a job.
+Building from `main`, and not from whatever is in a shared development database, is the important part. The "before" dump then describes the state the migration will meet after merge, not a database someone changed by hand last week.
 
-## What does PGSandbox actually compare?
+## A tested script
 
-An empty PGSandbox snapshot diff means **no difference in the captured metadata**, not “the migration did nothing.” Check the object coverage before using it as a review gate.
-
-The [snapshot collector in the current source](https://github.com/LVTD-LLC/pgsandbox/blob/341854dae1cfc13b75c39aee63dfaca1143d212c/rust-src/postgres.rs#L4607) captures relation kinds and view-definition hashes; column types, position, nullability, defaults and generated expressions; constraint-definition hashes; index-definition hashes; and installed extension names and versions. It does not collect function bodies, user-defined triggers, row-level security policies, grants, or table rows. It is not a complete database drift detector.
-
-A synthetic local check with PGSandbox **0.5.0 and PostgreSQL 15**, using one named baseline, produced these results:
-
-| Change after the baseline | Snapshot diff | Additional evidence |
-| --- | --- | --- |
-| No change | Empty, not truncated | Confirms the unchanged control. |
-| Update one existing row | Empty, not truncated | A bounded assertion confirmed the new value. |
-| Add a standalone SQL function | Empty, not truncated | Calling that function confirmed its result. |
-| Add a nullable text column | One added column, not truncated | The diff named the expected column. |
-
-The named snapshot was removed before the sandbox; database deletion returned `deleted: true`. This is a version-scoped synthetic check, not evidence that every migration or PostgreSQL version behaves identically.
-
-For a function, trigger, policy, or privilege migration, add an object-specific check and a behavior assertion under the intended application role. PostgreSQL stores [routines in `pg_proc`](https://www.postgresql.org/docs/15/catalog-pg-proc.html), [triggers in `pg_trigger`](https://www.postgresql.org/docs/15/catalog-pg-trigger.html), and [RLS policies in `pg_policy`](https://www.postgresql.org/docs/15/catalog-pg-policy.html); those are separate from the snapshot's selected relation metadata. The [trigger-testing](/blog/test-postgresql-triggers/) and [row-level security](/blog/test-postgres-row-level-security/) guides cover behavior that a structural fingerprint cannot certify.
-
-## When should an agent use schema snapshots?
-
-Use schema snapshots when the pull request changes database structure and a human reviewer needs a compact before/after record.
-
-Good fits include:
-
-1. A migration adds or removes tables.
-2. A migration changes a captured column type, nullability, default, or generated expression. Check identity and sequence behavior separately.
-3. A migration adds indexes, unique constraints, foreign keys, or checks.
-4. A migration changes views or materialized views.
-5. A bug fix depends on a specific schema shape.
-6. A reviewer needs to know whether the migration touched more than the patch claimed.
-
-Do not use snapshots as a way to avoid data checks. A schema snapshot can show that a `NOT NULL` constraint appeared. It cannot prove existing rows satisfy the constraint unless the agent also seeds or checks the relevant data cases.
-
-The same boundary applies to materialized views. A snapshot can capture the definition and indexes, but it cannot prove freshness or refresh behavior. The [materialized-view testing guide](/blog/test-postgresql-materialized-views/) adds explicit stale-state, ordinary-refresh, concurrent-readiness, and exact-result checks.
-
-That is why this topic sits next to the broader [database migration testing workflow](https://pgsandbox.dev/blog/database-migration-testing-agent-pr/). Migration testing proves the command, schema change, data edge cases, and cleanup. Schema snapshots make the schema-change part precise enough to review.
-
-## Schema snapshot vs schema diff vs migration lint
-
-The terms overlap, but they answer different questions.
-
-| Artifact | Question it answers | Review use |
-| --- | --- | --- |
-| Schema snapshot | What did the database structure look like at this checkpoint? | Baseline before an agent changes the sandbox. |
-| Schema diff | What changed between two schema states? | PR summary for tables, columns, constraints, indexes, views, and extensions. |
-| Migration lint | Is the migration file likely dangerous? | Early warning for destructive changes, locks, rewrites, or policy violations. |
-| Data check | Did representative rows survive the change? | Proof for constraints, backfills, enum changes, and rewritten values. |
-
-External tools reinforce the same pattern. Atlas describes `atlas migrate lint` as analyzing migration files for dangerous or breaking changes, including destructive operations, application-breaking schema changes, table locks, and rewrites (https://atlasgo.io/versioned/lint). Atlas also has `schema diff` workflows for comparing PostgreSQL schemas (https://atlasgo.io/declarative/diff). Stripe's `pg-schema-diff` describes itself as computing differences between Postgres database schemas and generating SQL to move from one schema to another, while warning that not all migrations can avoid locks or downtime (https://github.com/stripe/pg-schema-diff).
-
-Those are strong schema-management tools. PGSandbox has a narrower job: give the coding agent a disposable Postgres target and a bounded evidence path. It does not replace your migration framework or your schema management tool. It gives the agent a safe place to run the framework and a compact way to show what changed.
-
-## Before you start: verify the runtime and MCP connection
-
-Use the [installation guide](/docs/install/) to install PGSandbox and configure your coding agent's MCP client. PGSandbox manages local PostgreSQL by default; an external profile is optional. If PostgreSQL binaries are missing, setup can install them through a supported package manager when available; otherwise install them manually.
-
-The current [runtime checks](/docs/install/) are:
+This script runs the whole loop with the PGSandbox runner. It assumes plain SQL migrations in `migrations/`, a synthetic `seed.sql`, and `./pgsandbox` in the repository root. The runner needs Linux, Python 3, GNU coreutils and the PostgreSQL server tools; `PGBIN` points at them.
 
 ```bash
-pgsandbox doctor
-pgsandbox smoke-test
-```
+#!/usr/bin/env bash
+# Compare the schema before and after this branch's new migrations.
+set -euo pipefail
+export PGBIN="${PGBIN:-/usr/lib/postgresql/17/bin}"
 
-These commands check runtime readiness and a disposable database lifecycle. They do not prove that your agent can call MCP tools or that your migration is correct. In the connected client, create a disposable sandbox and use its returned `databaseId` throughout the snapshot workflow below. Never substitute a production connection or paste credentials into PR evidence.
-
-## Step 1: create the sandbox that owns the proof
-
-Start with a [database sandbox](https://pgsandbox.dev/blog/what-is-database-sandbox/) rather than the shared development database.
-
-The sandbox should have:
-
-1. A short task name.
-2. A TTL that matches the review-prep window.
-3. An owner label for the agent or session.
-4. A scoped role for task SQL.
-5. No production connection string in chat, logs, PR notes, or tracked files.
-
-With PGSandbox, `create_database` creates an isolated database and login role. If the migration needs an existing shape, use a schema-only `clone_database` from an approved source or restore a local template into a fresh sandbox. The [Postgres clone database sandbox guide](https://pgsandbox.dev/blog/how-to-clone-postgres-database-sandbox/) explains the clone boundary and why schema-only is often the safer default.
-
-The important rule is authority separation. The tool may need lifecycle authority to create the database. The migration command should run against the sandbox connection, not against a general admin URL.
-
-## Step 2: capture the baseline snapshot
-
-After the sandbox has the pre-change schema, create a named snapshot. The current [agent workflow examples](/docs/agent-workflows/) and [snapshot tool contract](/docs/mcp-tools/) use this tool-call shape. This is a request for your MCP client, not a shell command; replace `<databaseId>` with the id returned when you created the sandbox.
-
-```json
-{
-  "tool": "create_schema_snapshot",
-  "arguments": {
-    "databaseId": "<databaseId>",
-    "snapshotName": "before_agent_migration",
-    "notes": "baseline before repo migration command"
-  }
+dump() {
+  "$PGBIN/pg_dump" --schema-only --no-owner --no-privileges \
+    --restrict-key=schemadiff "$DATABASE_URL" > "$1"
 }
+
+base=$(git merge-base origin/main HEAD)
+template="main-$(git rev-parse --short=12 "$base")"
+work=$(mktemp -d)
+git archive "$base" migrations seed.sql | tar -x -C "$work"
+
+# 1. Template from main's migrations, once per main commit
+if ! out=$(./pgsandbox build "$template" "$work"/migrations/*.sql "$work"/seed.sql 2>&1); then
+  grep -q 'Template exists' <<<"$out" || { echo "$out" >&2; exit 1; }
+fi
+
+# 2. A private copy of that template for this run
+run=$(./pgsandbox create "$template" --ttl 1800)
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"; rm -rf "$work"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")   # never log it
+
+# 3. Dump, migrate, dump, diff
+dump schema-before.sql
+git diff --name-only --diff-filter=A "$base" HEAD -- migrations/ | sort |
+  while read -r f; do
+    psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$f"
+  done
+dump schema-after.sql
+
+if diff -u schema-before.sql schema-after.sql > schema.diff; then
+  echo "No schema changes"
+else
+  cat schema.diff
+fi
 ```
 
-Inspect the tool result before continuing. A failed snapshot is not a baseline.
+Some notes on how it behaves:
 
-Use names that describe the review stage:
+- **Template.** `./pgsandbox build` runs each SQL file in order in its own `psql` session with `ON_ERROR_STOP`, as the `sandbox` role. A template name can't be rebuilt, so the name includes the `main` commit. The `if` block reuses an existing template and fails on any other build error. Each new commit on `main` gets a new template.
+- **Copy.** `./pgsandbox create` copies the stopped template cluster and starts a private PostgreSQL for it, reachable only through a Unix socket. It prints JSON with `id`, `url` and `expires`. You connect as `sandbox`, a non-superuser that owns the `postgres` database.
+- **Cleanup.** The `trap` deletes the copy when the script exits, including when a migration fails. `--ttl 1800` is a backstop: a timer deletes the run after 30 minutes even if the script is killed. The default TTL is three hours and the maximum is 10800 seconds. On long-lived machines, also run `./pgsandbox reap` from cron so expired runs are removed after a reboot. See [expiry](/docs/expiry).
+- **Restrict key.** Since PostgreSQL 17.6, `pg_dump` writes `\restrict` and `\unrestrict` lines with a random key into plain-text dumps, as part of the fix for CVE-2025-8714 ([17.6 release notes](https://www.postgresql.org/docs/17/release-17-6.html)). Two dumps of the same unchanged database then differ on those lines. `--restrict-key` sets a fixed key ([pg_dump docs](https://www.postgresql.org/docs/17/app-pgdump.html)). If your `pg_dump` doesn't accept the flag, filter those lines out before diffing.
+- **Versions.** Use a `pg_dump` at least as new as the server. `pg_dump` "cannot dump from PostgreSQL servers newer than its own major version" ([pg_dump docs](https://www.postgresql.org/docs/17/app-pgdump.html)). Taking it from `$PGBIN` keeps the two in step.
 
-```text
-before_agent_migration
-before_backfill_index
-before_pr_1842
-before_payment_status_constraint
-```
+If your migration tool keeps its own history table (Rails, Django, Prisma, Flyway and others do), a template built from raw SQL won't have those rows, and the tool will try to apply everything again. In that case build the template from SQL that includes the history table, or run the tool's own migrate command against the copy for both steps. Keep the same principle: the "before" state comes from `main`.
 
-The name matters because agents lose context. A named checkpoint is easier to inspect than "the schema from earlier." The [MCP tool docs](https://pgsandbox.dev/docs/mcp-tools/) show the same pattern: create a schema snapshot before the change, then diff that snapshot after the migration command runs.
+The runner is built for a single trusted Linux account and trusted inputs. It's a good fit for your own CI or a trusted agent's machine, not for running untrusted code. Use synthetic seed data only, never production rows or secrets. [Templates](/docs/templates) covers naming and the allowed extensions (`pgcrypto`, `citext`, `hstore`, `uuid-ossp`).
 
-A good snapshot response should give the reviewer enough shape without dumping raw catalog output:
+## What the diff looked like
 
-```text
-Snapshot
-- Sandbox: pgsandbox_orders_7f3a
-- Snapshot: before_payment_status_constraint
-- Objects: 24 tables, 131 columns, 18 constraints, 34 indexes, 2 extensions
-- Digest version: <schema digest version>
-- Created: 2026-07-06T06:00:00Z
-```
-
-The exact counts will vary. The point is that the baseline is named, attached to a sandbox, and compact.
-
-## Step 3: run the real migration command
-
-Run the command the repository uses, not an improvised SQL fragment.
-
-For some projects that is `npm run db:migrate`. For others it is a Rails, Django, Ecto, Prisma, Flyway, Atlas, Sqitch, Drizzle, Alembic, or custom SQL command. The agent should use the repo's actual command path because the proof needs to exercise what the team will run later.
-
-Frameworks already understand part of this problem. Prisma's documentation says its shadow database is a temporary database used by `prisma migrate dev` to detect schema drift and potential data loss, and that it compares the expected migration-history state with the development database (https://www.prisma.io/docs/orm/prisma-migrate/understanding-prisma-migrate/shadow-database). That is useful inside Prisma's migration workflow.
-
-The agent still needs a task-level proof outside the framework. A reviewer may not only ask whether the migration framework accepted the change. They may ask what changed in Postgres, whether an index became invalid, whether a constraint appeared, whether the agent used the right database, and whether cleanup happened.
-
-When possible, pass the command as an argv array rather than a shell string:
-
-```json
-["npm", "run", "db:migrate"]
-```
-
-That makes the proof clearer and reduces accidental shell behavior. PGSandbox's repo-oriented workflow tools use explicit command arrays for this reason.
-
-## Step 4: diff the snapshot against the current schema
-
-After the migration command runs, diff the current sandbox schema against the named snapshot. Keep both the sandbox id and snapshot name unchanged; comparing another task's database would invalidate the evidence.
-
-```json
-{
-  "tool": "diff_schema_snapshot",
-  "arguments": {
-    "databaseId": "<databaseId>",
-    "snapshotName": "before_agent_migration"
-  }
-}
-```
-
-This uses the same current [snapshot contract](/docs/mcp-tools/). It compares a saved baseline with the current schema; it does not generate or apply a production migration.
-
-A useful diff groups changes by review object:
-
-```text
-Schema diff
-- Added tables: public.audit_events
-- Changed tables: public.users
-- Added columns: public.users.deleted_at
-- Changed constraints: public.users.users_email_key
-- Added indexes: public.users_users_deleted_at_idx
-- Removed objects: none
-- Truncated: false
-```
-
-That summary is short enough for a PR body and specific enough for review.
-
-PGSandbox's schema digest intentionally ignores sandbox database identity when computing schema shape. That matters for agent workflows because a reviewer usually cares whether two task databases have the same structure, not whether they have the same generated database name.
-
-The diff should also call out limits. If the result was truncated because the migration touched many objects, say that. A bounded diff is safer than an unbounded dump, but a truncated diff is not complete proof. The agent should attach a detail handle, rerun a narrower inspection, or summarize the missing category.
-
-## Step 5: look for the dangerous Postgres cases
-
-Schema snapshots are most valuable when they make dangerous changes visible.
-
-Postgres index operations are a good example. PostgreSQL documents that a failed concurrent index build can leave behind an invalid index that is ignored for queries but still consumes update overhead, and recommends dropping it and trying again or using `REINDEX INDEX CONCURRENTLY` in some cases (https://www.postgresql.org/docs/current/sql-createindex.html). The `REINDEX` docs describe a similar invalid-index recovery path for failed concurrent rebuilds (https://www.postgresql.org/docs/current/sql-reindex.html).
-
-A reviewer should not have to infer that from a green command exit. The snapshot diff and follow-up checks should make it explicit:
-
-```text
-Index check
-- public.users_email_idx: valid
-- public.orders_created_at_idx: valid
-- Invalid indexes after migration: none
-```
-
-Other review-sensitive changes include:
-
-1. A column becoming `NOT NULL`.
-2. A default changing on a live table.
-3. A unique constraint appearing before duplicate rows are checked.
-4. A foreign key appearing without representative parent and child rows.
-5. A view definition changing while application code still expects the old shape.
-6. An extension being added or removed.
-7. A table rewrite or lock-sensitive operation that belongs in a rollout plan.
-
-The snapshot catches its supported structural metadata. Targeted SQL and application-role checks cover data, permissions, and uncaptured behavior.
-
-## Step 6: add data checks only for the risky cases
-
-Do not paste full table dumps into a PR.
-
-Use small, bounded checks that map to the migration risk:
+We ran the script with PostgreSQL 17.12 through the runner on a small test repository. `main` had a `users` table, an `orders` table, a SQL function `normalize_email`, and three seed users, two of which differ only by case. The branch added one migration:
 
 ```sql
-select count(*) as duplicate_emails
-from (
-  select email
-  from users
-  where deleted_at is null
-  group by email
-  having count(*) > 1
-) duplicates;
+alter table users add column deleted_at timestamptz;
+create index users_deleted_at_idx on users (deleted_at);
+create or replace function normalize_email(e text) returns text
+  language sql immutable return lower(trim(e));
+alter table orders enable row level security;
+create policy orders_owner on orders using (user_id = 1);
+update orders set status = 'paid' where id = 1;
 ```
 
-or:
+The diff, trimmed to the changed lines:
+
+```diff
+ CREATE FUNCTION public.normalize_email(e text) RETURNS text
+     LANGUAGE sql IMMUTABLE
+-    RETURN lower(e);
++    RETURN lower(TRIM(BOTH FROM e));
+@@
+ CREATE TABLE public.users (
+     id bigint NOT NULL,
+-    email text NOT NULL
++    email text NOT NULL,
++    deleted_at timestamp with time zone
+ );
+@@
++CREATE INDEX users_deleted_at_idx ON public.users USING btree (deleted_at);
+@@
++ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
++CREATE POLICY orders_owner ON public.orders USING ((user_id = 1));
+```
+
+Every structural change appeared, including the function body and the row-level security policy. The `UPDATE` did not, as expected for a schema-only dump. A second run against the existing template gave an identical diff. Two dumps of an unchanged copy diffed clean once `--restrict-key` was set.
+
+## What a schema-only dump catches
+
+The dump covers object definitions in one database: tables and columns, defaults, constraints, indexes, views and materialized view definitions, sequences, functions and procedures, triggers, row-level security policies, types, and extensions. Because it's SQL text, a changed function body or policy expression shows up as a changed line.
+
+That makes it a good check for two questions a reviewer always has: did the migration do what the pull request says, and did it do anything else?
+
+## What it doesn't catch
+
+A schema-only dump is a structural record. These things are outside it, mostly by design.
+
+| Not in the diff | Why | What to check instead |
+| --- | --- | --- |
+| Row changes, backfills, deleted rows | `--schema-only` excludes data ([docs](https://www.postgresql.org/docs/17/app-pgdump.html)) | Count queries on the rows the migration touches |
+| Sequence and identity positions | Sequence values are data; `--data-only` is the mode that dumps them ([docs](https://www.postgresql.org/docs/17/app-pgdump.html)) | Query `last_value` if the migration resets a sequence |
+| Grants and revokes | Hidden by `--no-privileges` | Dump once without the flag when privileges change |
+| Roles, tablespaces, cluster settings | `pg_dump` "only dumps a single database"; roles and tablespaces are global objects for `pg_dumpall` ([docs](https://www.postgresql.org/docs/17/app-pgdump.html)) | Review those statements by hand |
+| Planner statistics | The dump "does not contain the statistics used by the optimizer" ([docs](https://www.postgresql.org/docs/17/app-pgdump.html)) | `EXPLAIN` on the affected queries |
+| Behaviour | Text shows what changed, not whether it works: function results, trigger effects, what a policy lets a role see | Call the function, fire the trigger, query as the application role |
+| Locks, rewrites, duration | The dump is taken after the migration has finished | Migration lint and rollout review |
+
+In our test, `--no-privileges` hid a `GRANT SELECT ON users TO PUBLIC` completely: the dumps with and without the grant were identical. Without the flag, the `GRANT` line appeared.
+
+For behaviour, the guides on [testing triggers](/blog/test-postgresql-triggers/), [row-level security](/blog/test-postgres-row-level-security/) and [materialized views](/blog/test-postgresql-materialized-views/) go further than a diff can.
+
+## Invalid indexes and why seed data matters
+
+One case deserves its own section. PostgreSQL documents that a failed `CREATE INDEX CONCURRENTLY` can leave behind an index marked invalid, which is "ignored for querying purposes because it might be incomplete" but still adds update overhead ([CREATE INDEX docs](https://www.postgresql.org/docs/17/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY)).
+
+We added a second migration to the test branch:
 
 ```sql
-select count(*) as null_payment_status_rows
-from invoices
-where payment_status is null;
+create unique index concurrently users_email_lower_key on users (lower(email));
 ```
 
-PGSandbox's `run_sql` returns bounded rows and supports row limits. That is the right shape for PR evidence. The reviewer needs counts, representative failures, and SQLSTATE details, not sensitive rows or a huge transcript.
-
-If a schema change is meant to alter a query path, add a [Postgres EXPLAIN plan review](https://pgsandbox.dev/blog/postgres-explain-plan-agent-sql/) beside the bounded row checks. The plan shows whether Postgres expects to touch the intended relations before the agent treats execution output as proof.
-
-If the task needs realistic source shape, start with schema-only, synthetic, masked, or reduced data. A disposable sandbox limits where writes land. It does not make sensitive data safe to expose.
-
-## Step 7: write the PR evidence block
-
-The final output should be boring and reviewable.
-
-Use this format:
+Against the seed data it failed, as it should:
 
 ```text
-Schema snapshot validation
-- Sandbox: pgsandbox_<task>_<id>, scoped role <role>, TTL <minutes>
-- Command: ["npm", "run", "db:migrate"]
-- Baseline snapshot: before_agent_migration
-- Changed objects: 1 table changed, 1 column added, 1 index added, 0 removed
-- Risk checks: no duplicate emails, no invalid indexes, no null payment statuses
-- Data output: bounded row counts only
-- Cleanup: delete_database result verified / cleanup_expired still required after <expiry>
+ERROR:  could not create unique index "users_email_lower_key"
+DETAIL:  Key (lower(email))=(a@example.test) is duplicated.
 ```
 
-This block gives a reviewer a clear place to start. It also gives the agent a fail condition. If the diff shows an unexpected object, the migration is not ready for review. If cleanup did not happen, the PR should say why.
+The script exited non-zero and the `trap` deleted the copy. When we ran the same migration by hand and then dumped the schema, the diff was empty, even though the catalog still held the index with `indisvalid = false`. In our PostgreSQL 17.12 test, `pg_dump` left the invalid index out of the dump. So check the catalog directly after any concurrent index build:
 
-## Common mistakes
+```sql
+select indexrelid::regclass as invalid_index
+from pg_index
+where not indisvalid;
+```
 
-The first mistake is snapshotting the wrong database. A baseline from a shared development database tells you very little about what the agent changed. Snapshot the task sandbox.
+`indisvalid` is documented in [`pg_index`](https://www.postgresql.org/docs/17/catalog-pg-index.html). An empty result is what you want.
 
-The second mistake is keeping only a checksum. A checksum can prove that two schema states differ, but it does not tell the reviewer what changed. Keep the compact object diff too.
+The failure also shows why the template needs seed data. With an empty `users` table the unique index would have built cleanly, and the review would have missed the duplicate problem. A few synthetic rows covering the edge cases (mixed-case emails, `NULL`s, orphaned children) make the migration meet the data that will break it.
 
-The third mistake is treating schema proof as data proof. A diff can show that a unique constraint was added. It cannot prove there are no duplicate rows unless you run the check.
+## Putting it in the pull request
 
-The fourth mistake is hiding the command. A before/after diff without the command leaves the reviewer guessing how the database got from one state to the other.
+Attach `schema.diff`, or paste it if it's short, along with:
 
-The fifth mistake is leaving snapshots and sandboxes behind. A snapshot is a checkpoint for a task, not a permanent audit database. After saving secret-free review evidence, call `delete_schema_snapshot` with the same `databaseId` and `snapshotName` while the sandbox still exists, then call `delete_database` and inspect its result. The snapshot-deletion tool resolves the tracked sandbox before removing the local artifact, so do not postpone that step until after database deletion.
+- The `main` commit the template was built from.
+- The migration files applied.
+- The results of any targeted checks (invalid indexes, duplicate counts, `NULL` counts), as counts, not rows.
+- Confirmation that the run was deleted.
 
-TTL records expiry; it does not schedule background deletion. If normal teardown was interrupted, call `cleanup_expired` explicitly after expiry or use a user-owned scheduler, and record cleanup as pending until its result confirms removal. See the [expired cleanup workflow](/blog/cleanup-expired-vs-manual-postgres-cleanup/).
+An unexpected object in the diff means the migration isn't ready for review. An empty diff on a migration that was supposed to change structure means something didn't run.
+
+Keep the connection URL out of the pull request and out of logs. It contains the run's password.
+
+## Hosted option
+
+If you don't want to run Linux machines for this, the [hosted API](/docs/api) (currently in beta) does the same create-copy-delete cycle. The `./pg-cloud` wrapper in the runner repository creates a database, sets `DATABASE_URL` and the libpq variables for a child command, and asks for deletion even if the command fails:
+
+```bash
+./pg-cloud --template orders-v1 --ttl 900 -- ./dump-migrate-dump.sh
+```
+
+Here `dump-migrate-dump.sh` stands for steps 3 to 5 of the script above. Hosted templates are uploaded as plain SQL through `POST /api/v1/templates`. The beta allows three live databases and five stored templates per account, with 320 MiB of temporary storage per cluster. Running databases can be lost during maintenance, and the data should be synthetic. Your local `pg_dump` must be at least the server's major version (16, 17 or 18). We haven't tested this path for this post. See [getting started](/docs/getting-started).
+
+The PGSandbox [MCP endpoint](/docs/mcp) currently has only a `get_account` tool and doesn't create databases. To let an agent run this workflow, run the script for it, or give a trusted agent a short-lived URL from `./pgsandbox create`.
+
+## Where this fits
+
+A schema diff isn't a migration test, a linter, or a rollout plan. The [migration testing workflow](/blog/database-migration-testing-agent-pr/) covers running the migration against representative data. Lint tools such as `atlas migrate lint` look for destructive changes, locks and table rewrites before anything runs ([Atlas docs](https://atlasgo.io/versioned/lint)). The schema diff sits between them as review evidence: a short, readable record of what the migration did to the structure of a copy of `main`.
 
 ## FAQ
 
-### Is a schema snapshot the same as a database backup?
+### Is a schema snapshot a backup?
 
-No. A schema snapshot captures database structure for comparison. It is not a data backup, restore point, or production recovery artifact. Use backup tooling for data recovery.
+No. A schema-only dump has no data. Use proper backup tooling for recovery.
 
-### Can I use schema snapshots with Prisma, Rails, Django, or Ecto?
+### Should I diff catalog queries instead of pg_dump output?
 
-Yes. The snapshot sits around the framework command. Create the baseline in a sandbox, run the framework's migration command against that sandbox, then diff the current schema against the baseline.
+Use catalog queries for things the dump leaves out or that need exact values, such as invalid indexes. For the overall before-and-after picture, `pg_dump` is shorter to set up and easier to read.
 
-### Should every agent PR include a schema snapshot?
+### What does an empty diff mean?
 
-No. Use snapshots for database-structure changes. A UI-only or docs-only PR does not need one. A migration PR, generated SQL change, or backend bug fix that depends on schema shape usually does.
+The migration changed no object definitions that `pg_dump` writes. That's expected for a data-only migration. For any other migration, check that the files ran against the copy, and look at grants, global objects and invalid indexes, which the diff can't show.
 
-### What if the diff is empty?
+### Does this work with Django, Rails or Prisma?
 
-An empty diff means no difference in the metadata PGSandbox captures. It can be expected for data-only or idempotent work, but also for changes to uncaptured objects such as function bodies, triggers, policies, or grants. Check object coverage, then verify the command, database target, and an object-specific behavior assertion before judging the migration.
-
-### Does PGSandbox replace migration lint tools?
-
-No. Use migration lint tools when they fit your stack. PGSandbox gives agents a disposable database, scoped role, snapshot/diff workflow, bounded SQL output, and cleanup path so the lint result can be paired with real Postgres evidence.
+Yes, as long as the "before" database reflects `main`, including the migration tool's history table. Then run the tool's migrate command between the two dumps.

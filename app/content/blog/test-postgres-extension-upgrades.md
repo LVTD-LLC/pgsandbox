@@ -1,351 +1,268 @@
 +++
 title = "How to Test PostgreSQL Extension Upgrades Safely"
 slug = "test-postgres-extension-upgrades"
-description = "Test PostgreSQL extension update paths, target schema state, application behavior, migration compatibility, recovery, and cleanup in disposable databases."
+description = "Test a PostgreSQL extension upgrade before production: build a database at the old version, run ALTER EXTENSION ... UPDATE TO in a throwaway copy, assert behavior, and compare with a fresh target."
 author = "PGSandbox Team"
 date = "2026-07-20"
 draft = false
 +++
-A safe PostgreSQL extension upgrade test does more than run `ALTER EXTENSION UPDATE`. Inspect the installed and available versions, prove the actual update path, apply the update in a disposable database, run the application migration and behavior checks, compare the result with a new-database target lane, verify recovery, and remove the test resources.
+To test a PostgreSQL extension upgrade safely, start from a database that has the old extension version, run `ALTER EXTENSION name UPDATE TO 'target'` in a throwaway copy of it, and assert the new version and the application behavior you depend on. Then compare the result with a database created directly at the target version, and throw both away.
 
-The extra comparison matters. An extension update can finish successfully while leaving a different object shape or application behavior than a target version requested in a new database. For agent-written migrations, that difference belongs in the pull request evidence, not in a production incident.
+This guide walks through that test with a real update path on PostgreSQL 17: `hstore` 1.7 to 1.8. With the [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox), each starting state becomes its own versioned template, so every test run gets a fresh copy of it.
 
-PGSandbox does not add an extension-specific upgrade command. Its [MCP tool contract](/docs/mcp-tools/) provides the narrower building blocks needed to test the real PostgreSQL operation: task-scoped databases, bounded SQL, schema digests and diffs, repo migration commands, TTL metadata, and tracked cleanup.
+## Why `ALTER EXTENSION UPDATE` alone proves little
 
-## In this guide
-
-- [Why the update command is not enough](#why-alter-extension-update-is-not-enough)
-- [The two-lane proof contract](#use-a-two-lane-postgresql-extension-upgrade-test)
-- [Build and inspect the upgrade lane](#1-match-the-target-postgresql-profile)
-- [Run the extension and application migrations](#4-capture-a-baseline-and-run-the-postgresql-extension-upgrade)
-- [Compare the target lane](#6-build-a-new-database-target-lane-and-compare)
-- [Test recovery and cleanup](#7-test-recovery-and-cleanup)
-- [Review the proof packet](#pr-ready-extension-upgrade-proof-packet)
-- [Frequently asked questions](#frequently-asked-questions)
-
-## PostgreSQL extension upgrade workflow at a glance
-
-Use this seven-step workflow:
-
-1. Select the same PostgreSQL major and extension package set used by the target environment.
-2. Record the installed version, server-visible versions, and reachable update paths.
-3. Create an upgrade-lane sandbox at the old version and capture a baseline.
-4. Run `ALTER EXTENSION ... UPDATE TO ...` through the intended application authority boundary.
-5. Apply the application migration and test the exact extension behavior it needs.
-6. Build a new-database target lane and compare schema and behavior.
-7. Exercise the recovery plan, record a compact proof packet, and delete both sandboxes.
-
-This article calls that sequence the **Extension Upgrade Proof Contract**. Its purpose is to answer six separate questions: Is the target available? Is it reachable? Did the transition work? Does the upgraded state agree with a new target lane? Does the application still work? Can the team recover?
-
-## Why `ALTER EXTENSION UPDATE` is not enough
-
-PostgreSQL's [`ALTER EXTENSION` reference](https://www.postgresql.org/docs/current/sql-alterextension.html) defines the core command:
+PostgreSQL's [`ALTER EXTENSION` reference](https://www.postgresql.org/docs/current/sql-alterextension.html) defines the command:
 
 ```sql
 ALTER EXTENSION extension_name UPDATE [TO new_version];
 ```
 
-The extension must provide an update script or a chain of scripts from the installed version to the requested version. If `TO` is omitted, PostgreSQL targets the `default_version` declared in the extension control file. The caller must own the extension, and the control file plus the SQL inside the scripts determine whether superuser authority is required.
+The extension must ship an update script, or a chain of scripts, from the installed version to the requested one. Without `TO`, PostgreSQL targets the `default_version` in the extension's control file, which changes when packages change. The caller must own the extension.
 
-That command proves one transition inside one database. It does not prove all of the following:
+A successful command shows that one transition worked in one database. It does not show that:
 
-- the target package files exist on every environment that matters;
-- PostgreSQL will choose the path you expected;
-- the update works from every deployed starting version;
-- the application migration is compatible with both old and new states;
-- a new-database target lane produces the same expected review-relevant schema;
-- the extension author supplied a downgrade path;
-- a dump or backup can actually be restored with compatible extension files.
+- your application still works against the new extension objects;
+- the upgraded database matches a database created at the target version;
+- the update works from every starting version you have deployed;
+- you can go back if something breaks.
 
-The earlier guide to [testing PostgreSQL extensions locally](/blog/test-postgres-extensions-locally/) covers availability, installation, behavior, migration compatibility, and cleanup. Upgrade testing adds a state transition between two versions. That transition needs its own evidence.
+The earlier guide to [testing PostgreSQL extensions locally](/blog/test-postgres-extensions-locally/) covers installing and exercising an extension. Upgrade testing adds a state transition, and the transition needs evidence of its own.
 
-### Should the extension update always run before the app migration?
+## Inspect versions and the update path first
 
-No. Update the extension first when the application migration depends on functions, types, operators, or behavior introduced by the target extension version. If the application migration prepares data or objects required by the extension update, the order may differ. Write the dependency down and test the exact production sequence.
-
-A PostgreSQL major-version upgrade is a separate layer. PostgreSQL's [`pg_upgrade` documentation](https://www.postgresql.org/docs/current/pgupgrade.html) says matching extension shared objects must be installed for the new server and notes that extension SQL updates may still be needed after the engine upgrade. More generally, compatible supporting files must exist, including matching shared libraries for extensions that contain compiled code. Do not collapse server package installation, an engine upgrade, an extension SQL update, and an application migration into one reversible step.
-
-Preloaded observability modules add another boundary. The guide to [testing `pg_stat_statements` in disposable agent sandboxes](/blog/test-pg-stat-statements-agent-sandboxes/) shows how to verify server preload state, database-local registration, task-role query visibility, and clone exclusion separately.
-
-## Use a two-lane PostgreSQL extension upgrade test
-
-Treat the upgrade as six gates instead of one command:
-
-| Gate | Question | Evidence |
-| --- | --- | --- |
-| Inventory | What is installed, and what versions can this server see? | `pg_extension` and `pg_available_extension_versions` |
-| Path | Can the installed version reach the target, and which route will PostgreSQL choose? | `pg_extension_update_paths()` |
-| Transition | Does the exact update complete under the intended role? | `ALTER EXTENSION ... UPDATE TO ...` result and post-update version |
-| Convergence | Does the upgraded database agree with a new-database target lane? | Twin-sandbox schema digests and targeted catalog checks |
-| Application | Do the real migration and extension-dependent behavior still work? | Repo command, bounded SQL assertions, and schema diff |
-| Recovery | Can the team reverse or restore the change using a tested method? | Verified downgrade path or restore rehearsal, followed by cleanup |
-
-The convergence gate catches the failure most upgrade guides miss: a transition that exits successfully but does not reach the intended target state. A twin-sandbox test compares two routes to the same intended state:
-
-```text
-Upgrade lane: old extension -> update scripts -> target version -> app migration
-Target lane:  new database -> request target version    -> app migration
-```
-
-The open-source [`pg_validate_extupgrade` project](https://github.com/rjuju/pg_validate_extupgrade) uses the same underlying testing idea for extension authors: explicit source and target versions, pre-update fixture queries, and comparisons between post-install and post-upgrade results. The workflow here adapts that principle for application teams and agent migration reviews.
-
-If the lanes do not produce equivalent schema and application results, the upgrade needs investigation even when both commands exit successfully.
-
-## Before you start: connect a disposable runtime
-
-If you want your coding agent to run this workflow, [install PGSandbox and configure your MCP client](/docs/install/) first. Managed-local PostgreSQL is the default; an external profile is optional. Setup can install missing PostgreSQL binaries through a supported package manager when available, but that does not install every extension package or reproduce your deployment environment.
-
-Check runtime readiness before building the two test lanes:
-
-```bash
-pgsandbox doctor
-pgsandbox smoke-test
-```
-
-The smoke test exercises a disposable database lifecycle; it does not prove that your extension's versions, update scripts, or required shared libraries are available. Restart your MCP client after setup and confirm that it exposes PGSandbox's tools. Then use the profile and extension checks below to establish the environment this particular upgrade needs. Keep production credentials out of the agent's configuration.
-
-## 1. Match the target PostgreSQL profile
-
-Extension versions come from the files installed alongside a particular PostgreSQL server. Start by selecting the same PostgreSQL major, package source, and profile configuration used by the target environment.
-
-With PGSandbox, call `list_profiles`, then use an explicit `postgresVersion` or named `profile`. Next, call `list_extensions` at profile scope:
-
-```json
-{
-  "postgresVersion": "18"
-}
-```
-
-Profile-scoped discovery reports the extension's default version through `pg_available_extensions`. It is a useful preflight, but it does not show every update edge. PostgreSQL's [`pg_available_extension_versions` view](https://www.postgresql.org/docs/current/view-pg-available-extension-versions.html) is the more detailed inventory for upgrade work.
-
-Do not copy a package-version assumption from a laptop into the proof packet. Record the resolved PGSandbox profile, resolved PostgreSQL major, extension name, and exact source and target extension versions.
-
-## 2. Create the upgrade lane at the old version
-
-Prefer creating the upgrade lane from a representative sanitized clone or restore of the deployed old-version state. That captures historical update effects, approved extension configuration, and the application objects that a synthetic installation may miss.
-
-If a representative baseline is unavailable, create a disposable database without asking PGSandbox to install the extension at its default version:
-
-```json
-{
-  "postgresVersion": "18",
-  "nameHint": "extension-upgrade-lane",
-  "ttlMinutes": 60,
-  "owner": "agent-extension-upgrade",
-  "labels": {
-    "repo": "example-app",
-    "workflow": "extension-upgrade"
-  }
-}
-```
-
-Then use `run_sql` to request the package-defined source version explicitly:
+Three catalog queries answer three different questions:
 
 ```sql
-CREATE EXTENSION extension_name VERSION 'old_version';
-```
+-- What is installed in this database?
+SELECT extname, extversion FROM pg_extension WHERE extname = 'hstore';
 
-This only works when the selected server has a suitable base installation script or an installable chain to that version. PostgreSQL's [extension packaging documentation](https://www.postgresql.org/docs/current/extend-extensions.html) explains that extension script filenames encode versions and transitions. PostgreSQL may satisfy the request through an installation script plus update or downgrade scripts. Inspect the installed package files and update graph before treating the result as a standalone source-version installation, and do not claim a synthetic lane reproduces production drift or user-modified configuration.
-
-Run the installation through the same authority boundary intended for the application workflow. PGSandbox's sandbox-scoped `run_sql` uses the generated database role. When an extension has the default `superuser = true`, `trusted = true` allows a non-superuser with `CREATE` privilege on the database to install or update it, with the script executed as the bootstrap superuser. When `superuser = false`, the caller instead needs the privileges required by the script commands. A privilege failure is not a reason to hand the coding agent an admin URL. It is evidence that extension lifecycle belongs in a separate platform step.
-
-After installation, load the pre-change application schema and the smallest data fixture needed for behavior checks. Before the update, confirm `extversion`, run the old application's key assertion, and record representative legacy or configuration rows with bounded queries. Rerun the corresponding checks after the transition so a failure can be attributed to the update instead of a broken fixture. The broader [database migration testing workflow](/blog/database-migration-testing-agent-pr/) shows how to keep this state task-scoped and reviewable.
-
-Create one upgrade lane for every source version still present in supported environments. Do not infer that a successful `1.4 -> 2.0` transition proves `1.2 -> 2.0`; PostgreSQL can select a different chain for each starting version.
-
-## 3. Inspect versions and the actual update path
-
-Run these read-only queries in the upgrade lane:
-
-```sql
-SELECT extname, extversion
-FROM pg_extension
-WHERE extname = 'extension_name';
-
-SELECT version, installed
+-- Which versions can this server see?
+SELECT version, installed, superuser, trusted
 FROM pg_available_extension_versions
-WHERE name = 'extension_name'
+WHERE name = 'hstore'
 ORDER BY version;
 
+-- Which route will PostgreSQL take between versions?
 SELECT source, target, path
-FROM pg_extension_update_paths('extension_name')
-ORDER BY source, target;
+FROM pg_extension_update_paths('hstore')
+WHERE source = '1.4' AND target = '1.8';
 ```
 
-Use bounded SQL output for the evidence packet. The [bounded `run_sql` guide](/blog/postgres-run-sql-bounded-results/) explains how to preserve ordered results without dumping an unbounded catalog response into an agent transcript.
-
-These queries answer different questions:
-
-- [`pg_extension.extversion`](https://www.postgresql.org/docs/current/catalog-pg-extension.html) is the version currently installed in this database.
-- [`pg_available_extension_versions`](https://www.postgresql.org/docs/current/view-pg-available-extension-versions.html) lists versions whose support files are visible to the selected server.
-- [`pg_extension_update_paths()`](https://www.postgresql.org/docs/current/extend-extensions.html) shows whether one version can reach another and the route PostgreSQL would use.
-
-A visible target version is not proof of reachability. The path can be `NULL` for a source-target pair. PostgreSQL also does not interpret version labels as semantic versions. It chooses the available route that requires the fewest update scripts.
-
-That last rule deserves inspection. The PostgreSQL documentation warns that a supplied downgrade script can become part of a shorter route to a later version. If a downgrade removes irreplaceable objects, a surprising shortest path can be destructive. Record the exact `path` value before executing the change.
-
-## 4. Capture a baseline and run the PostgreSQL extension upgrade
-
-Capture the pre-update state with `schema_digest` or a named schema snapshot. PGSandbox schema digests include installed extension names and versions and are independent of generated sandbox database names, so they can be compared across task databases.
-
-Then run the exact target command:
-
-```sql
-ALTER EXTENSION extension_name UPDATE TO 'target_version';
-```
-
-Always name the target version in an automated proof. Omitting `TO` delegates the choice to the current control file's default, which can change when packages change.
-
-Immediately verify the result:
-
-```sql
-SELECT extname, extversion
-FROM pg_extension
-WHERE extname = 'extension_name';
-```
-
-PostgreSQL [executes extension installation and update scripts within a transaction block](https://www.postgresql.org/docs/current/extend-extensions.html), so an `ALTER EXTENSION` statement that fails does not commit partial transactional database changes. The scripts cannot issue transaction-control commands or commands prohibited in a transaction block, such as `VACUUM`. A successful commit still needs application and recovery testing.
-
-The mutating PGSandbox payload makes the authority boundary explicit:
-
-```json
-{
-  "databaseId": "upgrade-lane-id",
-  "readonly": false,
-  "rowLimit": 20,
-  "sql": "ALTER EXTENSION extension_name UPDATE TO 'target_version'"
-}
-```
-
-Use `diff_schema_snapshot` or `schema_diff` to record extension, relation, index, constraint, and view changes. The [schema snapshot guide](/blog/postgres-schema-snapshots-agent-migration-reviews/) explains why a digest alone is insufficient: a checksum proves difference, while the object diff explains it.
-
-## 5. Run the application migration and behavior checks
-
-An extension upgrade can preserve its own catalog entry and still break the application contract. Run the real migration command against the upgrade lane, then test the exact feature the application uses.
-
-Examples include:
-
-- calling a function with the argument types used by production code;
-- creating the same operator-class index declared by the migration;
-- inserting and reading the extension-backed data type;
-- checking a renamed function, changed return type, or altered default;
-- running the query plan or constraint behavior the application depends on.
-
-Keep each assertion deterministic. “The extension loaded” is weaker than “this exact function call returned the expected value” or “this migration created the expected index and the query used it.”
-
-Record the repo command, exit code, bounded output, post-migration schema diff, and the extension-specific assertion. Do not include a credential-bearing database URL. PGSandbox returns redacted variants by default; repo-command tools inject sandbox credentials into the child process, while raw connection strings require an explicit credential-bearing response.
-
-## 6. Build a new-database target lane and compare
-
-Create a second sandbox on the same profile. Install the target version directly:
-
-```sql
-CREATE EXTENSION extension_name VERSION 'target_version';
-```
-
-`CREATE EXTENSION ... VERSION` requests the target version, but PostgreSQL may satisfy that request by installing another base version and following update scripts. Call this a standalone fresh-install comparison only when package inspection confirms a standalone `extension--target_version.sql` script. Otherwise, it is a new-database target lane: still useful for comparison, but not independent of the update chain.
-
-Apply the same application baseline and migration used in the upgrade lane. Run the same behavior assertions. Then capture `schema_digest` from both sandboxes.
-
-Compare the digests and explain every difference inside the review-relevant schema contract. Require exact checksum equality only when the fixture and expected target state make that appropriate. An explained difference may come from a version-specific schema choice or environment-owned object. An unexplained difference can reveal a missed update script, stale object, divergent privilege, or migration assumption.
-
-PGSandbox's digest covers extension versions and review-relevant relations, columns, constraints, indexes, and views. It does not include extension configuration-table rows or prove every extension function, operator, type behavior, or data semantic. Compare configuration data with identical bounded queries and run the same application-level assertions in both lanes even when their checksums match.
-
-This is also where restore behavior belongs. PostgreSQL's [extension documentation](https://www.postgresql.org/docs/current/extend-extensions.html) says `pg_dump` normally records `CREATE EXTENSION` instead of dumping each extension member object. The destination must have supporting files capable of creating the dumped version, including the required control and SQL files, shared libraries where applicable, and prerequisite extensions. A logical dump does not embed those files and is not a self-contained extension rollback artifact.
-
-## 7. Test recovery and cleanup
-
-PostgreSQL has no universal “undo the last extension upgrade” command. A reverse transition exists only if the extension author supplies an appropriate downgrade script. Check [`pg_extension_update_paths()`](https://www.postgresql.org/docs/current/extend-extensions.html) for that route, but do not assume its presence makes rollback safe. Test it against disposable state and verify the application afterward.
-
-When no trustworthy downgrade path exists, recovery usually means restoring a tested backup or rebuilding from a known source. Use a separate recovery lane: restore the verified pre-upgrade backup into a fresh compatible sandbox, ensure the required old extension files exist, and rerun the old application assertion. A PGSandbox schema snapshot is review metadata, not a restorable database backup. Document the recovery boundary before production rollout, not after an upgrade fails.
-
-Delete both PGSandbox databases when the proof is complete. The known `databaseId` is the safest selector:
-
-```json
-{
-  "databaseId": "sandbox-id"
-}
-```
-
-TTL records expiry; it does not start a background deletion timer. After interrupted work, call `cleanup_expired` explicitly or arrange a user-owned scheduler to call it. The [expired-sandbox cleanup guide](/blog/cleanup-expired-vs-manual-postgres-cleanup/) explains how to inspect the selection before removal. On the successful path, explicitly delete each tracked database and its generated role.
-
-## PR-ready extension upgrade proof packet
-
-Keep the final artifact compact:
+On the PostgreSQL 17 packages we tested, the server sees `hstore` 1.4 through 1.8, all marked `trusted`. The path query returned:
 
 ```text
-PostgreSQL extension upgrade proof:
-- profile: local-pg18
-- extension: extension_name
-- sourceVersionsTested: old_version, other_deployed_version
-- targetVersion: target_version
-- selectedPath: old_version--target_version
-- upgradeRoleBoundary: sandbox role | separate platform step
-- upgradeResult: success
-- applicationMigrationExitCode: 0
-- behaviorChecks: <named deterministic assertions>
-- preUpdateBehavior: pass
-- postUpdateBehavior: pass
-- targetLaneBehavior: pass
-- convergence: exact match | explained schema/data differences
-- recoveryLane: tested downgrade path | tested restore procedure
-- cleanup: both databases and generated roles deleted
+ source | target |          path
+--------+--------+-------------------------
+ 1.4    | 1.8    | 1.4--1.5--1.6--1.7--1.8
 ```
 
-Use one packet per deployed source version or include a small source-version matrix. The packet makes the decision legible to a reviewer: which transitions were tested, which authority performed them, what the application proved, how the new-database target lane compared, and how the team would recover.
+The reference docs for [`pg_extension`](https://www.postgresql.org/docs/current/catalog-pg-extension.html), [`pg_available_extension_versions`](https://www.postgresql.org/docs/current/view-pg-available-extension-versions.html) and [`pg_extension_update_paths()`](https://www.postgresql.org/docs/current/extend-extensions.html) describe each one. Three rules matter for testing:
 
-## Common PostgreSQL extension upgrade mistakes
+- **Visible is not reachable.** A version can appear in `pg_available_extension_versions` while the path from your installed version is `NULL`.
+- **Labels are not semantic versions.** PostgreSQL picks the route with the fewest scripts. The [extension packaging docs](https://www.postgresql.org/docs/current/extend-extensions.html) warn that a downgrade script can end up inside a shorter route to a later version. Record the exact `path` before you run the update.
+- **Each starting version is its own test.** A passing 1.7 to 1.8 run says nothing about 1.5 to 1.8, because PostgreSQL may take a different chain.
 
-### Updating to an implicit default
+## The example: hstore 1.7 to 1.8
 
-`ALTER EXTENSION name UPDATE` follows the control file's current default. Pin `TO 'target_version'` in a reproducible test and rollout plan.
+The `hstore--1.7--1.8.sql` script that ships with PostgreSQL 17 does two things an application can notice:
 
-### Treating available as reachable
+- It adds a subscript handler, so `attrs['color']` works on an `hstore` column.
+- It drops the long-deprecated `@` and `~` operators for `hstore`. Code that still uses them breaks after the update. `@>` and `<@` remain.
 
-`pg_available_extension_versions` proves that support files are visible. It does not prove a path from the installed version. Inspect `pg_extension_update_paths()`.
+## Build a template at the old version
 
-### Assuming version labels are semantic versions
+The runner builds a stopped PostgreSQL cluster once per template, and template names are versioned: a name cannot be rebuilt, so a different extension version gets a different name. That fits upgrade testing well. Each starting state you need becomes a separate template, for example `shop-hstore17-v1` for the old version and `shop-hstore18-v1` for the target.
 
-PostgreSQL treats extension versions as labels and chooses the route with the fewest scripts. Review the path instead of sorting labels in application code.
+The runner's `--extension` flag creates the extension at its default version, as superuser, before your SQL files run. For an older version, skip the flag and request the version in your first build file:
 
-### Testing only a new target database
+```sql
+-- sql/001_hstore_1_7.sql
+CREATE EXTENSION hstore VERSION '1.7';
+```
 
-A new target database does not reproduce the deployed starting state. Test both the deployed transition and the target lane, and remember that `CREATE EXTENSION ... VERSION` may itself follow an update chain.
+Build files run as the non-superuser `sandbox` role, which owns the `postgres` database. That works here because `hstore` is a trusted extension: PostgreSQL lets a non-superuser with `CREATE` privilege on the database install it. An untrusted extension would fail at this step. In that case, use a server package that provides the old version as its default, and build with `--extension`.
 
-### Treating command success as application proof
+Then add the application schema and a small synthetic fixture:
 
-The extension catalog can show the target version while an application function, type, index, or migration has changed behavior. Run the real application checks.
+```sql
+-- sql/002_schema.sql
+CREATE TABLE product (
+  id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  attrs hstore NOT NULL
+);
+INSERT INTO product (attrs) VALUES ('color=>red, size=>M'), ('color=>blue');
+```
 
-### Promising rollback without testing it
+Build the template once:
 
-Downgrade scripts are optional. A dump also depends on the [required extension support files](https://www.postgresql.org/docs/current/extend-extensions.html) at restore time. Name and rehearse the actual recovery path.
+```bash
+export PGBIN=/usr/lib/postgresql/17/bin
+./pgsandbox build shop-hstore17-v1 sql/001_hstore_1_7.sql sql/002_schema.sql
+```
+
+`hstore` ships only a 1.4 base script, so `CREATE EXTENSION hstore VERSION '1.7'` installs 1.4 and runs the update scripts up to 1.7. PostgreSQL does this on its own. A synthetic old-version database is useful, but it does not reproduce drift in a long-lived production database. Use a sanitized restore when that history matters, and never load production data or secrets into a test template.
+
+The [templates guide](/docs/templates) covers naming and build order in more detail.
+
+## Run the update in a copy and assert
+
+Put the assertions in a SQL file and pin the target version:
+
+```sql
+-- sql/check_hstore_upgrade.sql
+\set ON_ERROR_STOP on
+DO $$
+BEGIN
+  IF (SELECT extversion FROM pg_extension WHERE extname = 'hstore') <> '1.7' THEN
+    RAISE EXCEPTION 'expected hstore 1.7 before the update';
+  END IF;
+END $$;
+
+ALTER EXTENSION hstore UPDATE TO '1.8';
+
+DO $$
+BEGIN
+  IF (SELECT extversion FROM pg_extension WHERE extname = 'hstore') <> '1.8' THEN
+    RAISE EXCEPTION 'hstore did not reach 1.8';
+  END IF;
+  IF (SELECT attrs['color'] FROM product WHERE id = 1) IS DISTINCT FROM 'red' THEN
+    RAISE EXCEPTION 'subscript read failed after update';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_operator
+             WHERE oprname IN ('@', '~') AND oprleft = 'hstore'::regtype) THEN
+    RAISE EXCEPTION 'deprecated hstore operators still present';
+  END IF;
+END $$;
+```
+
+Each run gets its own copy of the template and deletes it on exit:
+
+```bash
+run=$(./pgsandbox create shop-hstore17-v1 --ttl 900)
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")    # never log it
+
+psql -X "$DATABASE_URL" -f sql/check_hstore_upgrade.sql
+npm test                                        # your app's own suite, same DATABASE_URL
+```
+
+`create` copies the stopped template cluster, starts a private PostgreSQL on a Unix socket, and prints JSON with `id`, `url` and `expires`. The update changes only that copy. The template stays at 1.7, so the next run starts from the same state.
+
+Here is what we saw in a copy before and after the update:
+
+| Check | Before (1.7) | After (1.8) |
+| --- | --- | --- |
+| `extversion` | 1.7 | 1.8 |
+| `SELECT attrs['color'] FROM product` | `ERROR: cannot subscript type hstore because it does not support subscripting` | `red`, `blue` |
+| `hstore` operators named `@` or `~` | 2 | 0 |
+| `attrs @> 'color=>red'` | 1 row | 1 row |
+
+The check script passed and the `trap` removed the run. The subscript error before the update shows the fixture really started at the old behavior.
+
+## Compare with a database created at the target version
+
+An update can finish without errors and still leave different objects than a fresh install of the target version. Build a second template at the target, here with the runner's default `hstore`:
+
+```bash
+./pgsandbox build shop-hstore18-v1 sql/002_schema.sql --extension hstore
+```
+
+Then run the same query in both copies. It lists every object that belongs to the extension and hashes the list:
+
+```sql
+SELECT md5(string_agg(d, E'\n' ORDER BY d)) AS members_md5, count(*)
+FROM (
+  SELECT pg_describe_object(classid, objid, objsubid) AS d
+  FROM pg_depend
+  WHERE refclassid = 'pg_extension'::regclass
+    AND refobjid = (SELECT oid FROM pg_extension WHERE extname = 'hstore')
+    AND deptype = 'e'
+) s;
+```
+
+In our run, the upgraded copy and the fresh 1.8 copy both reported 95 member objects with the same hash. When the hashes differ, compare the two sorted lists and explain every line before you ship.
+
+Two caveats:
+
+- `CREATE EXTENSION ... VERSION` may itself follow update scripts. For `hstore`, the "fresh" 1.8 lane also goes through 1.4 to 1.8, so it is a second route, not an independent one. It is a true standalone install only when the package ships a `name--target.sql` script.
+- Member names do not prove behavior. Run the same application assertions in both lanes.
+
+## Match extension ownership to production
+
+Who owns the extension decides who can update it. The two templates above differ in a way that matters:
+
+- In `shop-hstore17-v1`, the `sandbox` role created the trusted extension, so `sandbox` owns it and can run `ALTER EXTENSION`.
+- In `shop-hstore18-v1`, `--extension` created it as superuser, so `postgres` owns it. In a copy of that template, `ALTER EXTENSION hstore UPDATE` as `sandbox` failed with `must be owner of extension hstore`.
+
+Build the old-version template the way production was built. If your migration role does not own the extension in production, the update belongs in a separate platform step, and the test should not pass just because the test role happens to own it. A run's login role is never a superuser and cannot `CREATE DATABASE`, so the copy will not hide a privilege gap behind admin rights.
+
+## Test recovery, not just the happy path
+
+PostgreSQL runs extension scripts [inside a transaction](https://www.postgresql.org/docs/current/extend-extensions.html), so a failed update does not commit partial changes. You can see this in a copy:
+
+```sql
+BEGIN;
+ALTER EXTENSION hstore UPDATE TO '1.8';
+SELECT extversion FROM pg_extension WHERE extname = 'hstore';  -- 1.8
+ROLLBACK;
+SELECT extversion FROM pg_extension WHERE extname = 'hstore';  -- 1.7
+```
+
+After a commit, there is no general undo. A downgrade exists only if the extension author shipped one, and `hstore` does not. Trying it after the update returns:
+
+```text
+ERROR:  extension "hstore" has no update path from version "1.8" to version "1.7"
+```
+
+Without a downgrade path, recovery means restoring a backup, and that has its own catch. `pg_dump` records `CREATE EXTENSION` rather than the extension's objects, so the restore target needs support files that can create the dumped version. Rehearse the restore against a fresh copy instead of assuming it works.
+
+## Keep major-version upgrades separate
+
+A PostgreSQL major upgrade is a different layer. The [`pg_upgrade` documentation](https://www.postgresql.org/docs/current/pgupgrade.html) says matching extension shared objects must be installed for the new server and that SQL-level extension updates may still be needed afterwards. Test the server upgrade, the extension update and the application migration as separate steps.
+
+The runner builds templates with the server binaries in `PGBIN`, and its CI covers PostgreSQL 16, 17 and 18. A template is tied to one major version, so give each major its own template name, for example `shop-hstore17-pg16-v1` and `shop-hstore17-pg17-v1`.
+
+## Hosted option and limits
+
+If you would rather not run PostgreSQL yourself, the hosted beta at pgsandbox.dev provides databases through the `./pg-cloud` wrapper from the same repo:
+
+```bash
+./pg-cloud --version 17 --extension hstore -- psql -c 'select version()'
+./pg-cloud --template orders-v1 --ttl 900 -- npm test
+```
+
+The wrapper sets `DATABASE_URL` for the child command and asks for deletion even when tests fail. Hosted templates are created from plain SQL through the [API](/docs/api). Beta limits apply: 3 live databases, 5 stored templates, 320 MiB of temporary storage per cluster, and a fixed extension list (pgcrypto, uuid-ossp, hstore, citext, pg_trgm, btree_gist). We have not tested old-version pinning on the hosted service, so the runner is the tested route for the workflow above.
+
+Know the runner's limits before you adopt it:
+
+- It runs on Linux, as a non-root user, under one trusted account. It is not built for untrusted tenants or untrusted code.
+- `--extension` accepts only pgcrypto, citext, hstore and uuid-ossp, and the server packages must be installed. All four are trusted in recent PostgreSQL, which is why the `CREATE EXTENSION ... VERSION` build step above works.
+- Runs expire after a TTL (default three hours, maximum 10800 seconds). Add a `reap` cron entry as a fallback, as the [expiry docs](/docs/expiry) describe. Templates persist.
+- The MCP endpoint at pgsandbox.dev currently has only a `get_account` tool and does not create databases. To let a trusted coding agent run this test, give it a short-lived connection from the runner. See the [MCP docs](/docs/mcp).
+
+## Checklist
+
+Before rolling out an extension update:
+
+1. Record the installed version, the visible versions and the exact update `path` for each deployed starting version.
+2. Build one template per starting version, with extension ownership that matches production.
+3. In a fresh copy, assert the old behavior, run `ALTER EXTENSION ... UPDATE TO` with a pinned target, then assert the new version and application behavior.
+4. Compare the extension's member objects with a database created at the target version, and explain any difference.
+5. Check for a downgrade path. If there is none, rehearse a restore.
+6. Delete every run. A `trap` on exit handles this, and the TTL catches the rest.
+
+To try the runner, start with [Getting started](/docs/getting-started). For a shared machine or CI host, see [self-hosting](/docs/self-hosting).
 
 ## Frequently asked questions
 
 ### How do I upgrade a PostgreSQL extension?
 
-Use `ALTER EXTENSION extension_name UPDATE TO 'target_version'` as the extension owner. The extension must supply a suitable update script or chain, and its control settings and SQL may require elevated authority.
+Run `ALTER EXTENSION name UPDATE TO 'target_version'` as the extension's owner. The installed package must provide an update script or chain of scripts from your current version.
 
-### How do I see PostgreSQL extension update paths?
+### Can I roll back an extension upgrade?
 
-Query `pg_extension_update_paths('extension_name')`. It returns source, target, and selected path values for known versions; a `NULL` path means the pair is not reachable with the installed scripts.
+Before commit, yes: the update runs in a transaction. After commit, only if the extension ships a downgrade script or you have a tested backup and the matching extension files to restore it.
 
-### Why does PostgreSQL say there is no update path?
-
-The target version may be visible while the extension package lacks a script chain from the installed source version. Inspect `pg_extension_update_paths()`, install the correct extension package and scripts, and retry from a disposable baseline. Do not edit `pg_extension.extversion` to fabricate a path.
-
-### Can I roll back a PostgreSQL extension upgrade?
-
-Only when the extension supplies a safe reverse update path or you have another tested recovery method. PostgreSQL does not provide a universal automatic rollback command for a successfully committed extension update.
-
-### Should an application migration update the extension?
-
-Only when the migration role is intentionally authorized to own and update that extension in every target environment. Otherwise, make the extension update a separate platform step and test the application migration against the prepared target state.
-
-### Does a PostgreSQL major-version upgrade also upgrade extensions?
-
-Not as one automatic operation. Install extension support files that match the new PostgreSQL server, complete the engine-upgrade procedure, then run any required SQL-level extension updates according to the extension and provider instructions.
-
-### Why compare an upgraded database with a new target database?
-
-The comparison detects state that only one route creates or leaves behind. Explained schema differences plus matching application behavior give reviewers stronger evidence about the deployed transition. It is a standalone-install comparison only when the package provides a standalone target-version installation script.
+*Tested on 2026-12-18 with the PGSandbox runner on PostgreSQL 17.12 and the `hstore` 1.4 to 1.8 scripts shipped in its contrib package.*

@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-08-17"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Test PostgreSQL exclusion constraints with a six-part proof: installed definition, allowed controls, rejected conflicts, update behavior, deferral timing, and final cleanup. Apply the real migration in a disposable database, assert SQLSTATE `23P01`, and verify exact rows after every failure path.
 
 A single overlapping-insert test is too weak. It can pass while the migration uses the wrong range bounds, omits the resource key, checks only inserts, or defers failures to a transaction boundary the application does not handle. The constraint's catalog definition and its behavioral edges are both part of the contract.

@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-06-29"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 Database branching is one of the best infrastructure ideas to reach Postgres workflows in the last few years. It gives teams a way to test schema changes, run previews, and recover from mistakes without treating one shared development database as everyone else's scratchpad.
 
 For AI agent work, though, branching is only part of the answer.

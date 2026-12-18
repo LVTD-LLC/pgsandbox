@@ -6,6 +6,8 @@ author = "PGSandbox Team"
 date = "2026-07-11"
 draft = false
 +++
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+
 When PGSandbox sandboxes stop deleting themselves, stale task databases are the most common source of hidden local debt. The cleanup path is not one command line at the end: it is a small control surface with the same boundaries and metadata model as creation.
 
 **Direct answer for this question**: Use `cleanup_expired` for TTL cleanup, but run it as `dryRun` first, and only then remove what is truly stale and scoped to resources PGSandbox created.
