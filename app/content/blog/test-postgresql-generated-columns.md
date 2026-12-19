@@ -1,40 +1,24 @@
 +++
 title = "How to Test PostgreSQL Generated Columns"
 slug = "test-postgresql-generated-columns"
-description = "Prove the installed expression and storage kind, rejected direct writes, recomputation, trigger timing, version behavior, and disposable cleanup."
+description = "Test PostgreSQL generated columns: check the installed expression and stored or virtual kind, rejected direct writes, recomputation, trigger timing and each supported major, in a fresh database."
 author = "PGSandbox Team"
 date = "2026-08-05"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+Test PostgreSQL generated columns by proving five boundaries: the exact expression and storage kind the migration installed, rejection of direct writes, recomputation after base-column changes, interaction with `BEFORE` and `AFTER` triggers, and behavior on every PostgreSQL major you support. Run those checks against the real migration in a fresh database that nobody else is touching.
 
-Test PostgreSQL generated columns by proving five boundaries: the exact expression and storage kind installed by the migration, rejection of direct writes, recomputation after base-column changes, interaction with `BEFORE` and `AFTER` triggers, and behavior on every supported PostgreSQL major. Run those checks against the real migration in a disposable database, then verify cleanup.
+A test that selects one expected value proves one example. It still passes when the migration installed the wrong expression, when PostgreSQL 18 silently made the column virtual, or when a trigger rewrites a base column at the wrong moment.
 
-A test that selects one expected value proves only one example. It can still pass when the migration installed the wrong expression, changed a stored column to virtual on PostgreSQL 18, accepts an unsupported server version, or interacts incorrectly with a trigger that rewrites a base column.
+*Published August 5, 2026. Updated December 19, 2026.*
 
-This guide packages the checks into a five-part **Generation Boundary Proof**: declaration, write protection, derivation, execution boundary, and compatibility. PGSandbox MCP supplies a task-scoped database and restricted role in managed-local PostgreSQL by default (or an explicitly configured external profile). PostgreSQL catalogs and application assertions supply the proof.
+The workflow:
 
-*Published August 5, 2026. Updated November 4, 2026.*
-
-The complete workflow is:
-
-1. Apply the repository's real migration and inspect the generation expression plus stored/virtual kind.
+1. Apply the repository's real migration and inspect the generation expression and its stored or virtual kind.
 2. Prove an explicit value is rejected with SQLSTATE `428C9`, while `DEFAULT` is accepted.
-3. Insert and update fixed base values, then assert exact generated values and final rows.
-4. If triggers touch the table, prove which values exist before and after generation.
-5. Run the proof on each supported PostgreSQL major and delete the disposable database.
-
-## In this guide
-
-- [Understand generated columns](#what-postgresql-generated-columns-do)
-- [Use the Generation Boundary Proof](#the-generation-boundary-proof)
-- [Inspect the installed declaration](#1-inspect-the-installed-generated-column)
-- [Run a deterministic harness](#2-run-a-deterministic-generated-column-test)
-- [Test trigger timing](#3-test-generated-columns-with-before-and-after-triggers)
-- [Test the version boundary](#4-test-stored-and-virtual-columns-on-supported-postgresql-versions)
-- [Run with PGSandbox](#5-run-the-proof-in-a-disposable-database)
-- [Record review evidence](#pr-ready-generated-column-proof)
-- [Answer common questions](#postgresql-generated-column-testing-faq)
+3. Insert and update fixed base values, then assert exact generated values and the final rows.
+4. If triggers touch the table, prove which values each trigger sees.
+5. Repeat on each supported PostgreSQL major, in a database that is deleted afterwards.
 
 ## What PostgreSQL generated columns do
 
@@ -126,7 +110,20 @@ Match schema, table, and column explicitly. A loose query can pass against an ol
 
 ## 2. Run a deterministic generated-column test
 
-The following Psycopg harness creates a small stored-column fixture. In a real repository, replace `install_fixture()` with the actual migration command and keep the remaining assertions against the migrated table.
+Put the column in the migration, not in the test. This is the migration used below:
+
+```sql
+CREATE TABLE generated_orders (
+    id integer PRIMARY KEY,
+    unit_price numeric(12, 2) NOT NULL,
+    quantity integer NOT NULL,
+    discount numeric(12, 2) NOT NULL DEFAULT 0,
+    net_amount numeric(12, 2)
+        GENERATED ALWAYS AS ((unit_price * quantity) - discount) STORED
+);
+```
+
+The Psycopg harness reads `DATABASE_URL` and asserts against whatever the migration installed:
 
 ```python
 import os
@@ -135,52 +132,19 @@ from decimal import Decimal
 import psycopg
 from psycopg import errors
 
-
-DATABASE_URL = os.environ["PGSANDBOX_DATABASE_URL"]
-
-
-def connect():
-    return psycopg.connect(
-        DATABASE_URL,
-        autocommit=True,
-        connect_timeout=5,
-    )
-
-
-def install_fixture(conn):
-    conn.execute("DROP TABLE IF EXISTS generated_orders")
-    conn.execute(
-        """
-        CREATE TABLE generated_orders (
-            id integer PRIMARY KEY,
-            unit_price numeric(12, 2) NOT NULL,
-            quantity integer NOT NULL,
-            discount numeric(12, 2) NOT NULL DEFAULT 0,
-            net_amount numeric(12, 2)
-                GENERATED ALWAYS AS (
-                    (unit_price * quantity) - discount
-                ) STORED
-        )
-        """
-    )
+DATABASE_URL = os.environ["DATABASE_URL"]
 
 
 def declaration(conn):
     return conn.execute(
         """
-        SELECT
-            i.is_generated,
-            i.generation_expression,
-            a.attgenerated
+        SELECT i.is_generated, i.generation_expression, a.attgenerated
         FROM information_schema.columns AS i
-        JOIN pg_catalog.pg_namespace AS n
-          ON n.nspname = i.table_schema
+        JOIN pg_catalog.pg_namespace AS n ON n.nspname = i.table_schema
         JOIN pg_catalog.pg_class AS c
-          ON c.relnamespace = n.oid
-         AND c.relname = i.table_name
+          ON c.relnamespace = n.oid AND c.relname = i.table_name
         JOIN pg_catalog.pg_attribute AS a
-          ON a.attrelid = c.oid
-         AND a.attname = i.column_name
+          ON a.attrelid = c.oid AND a.attname = i.column_name
         WHERE i.table_schema = 'public'
           AND i.table_name = 'generated_orders'
           AND i.column_name = 'net_amount'
@@ -198,7 +162,6 @@ def expect_direct_write_rejection(conn):
             """
         )
     except errors.GeneratedAlways as exc:
-        assert exc.sqlstate == "428C9"
         return exc.sqlstate
     raise AssertionError("expected SQLSTATE 428C9")
 
@@ -209,70 +172,45 @@ def prove_derivation(conn):
         INSERT INTO generated_orders
             (id, unit_price, quantity, discount, net_amount)
         VALUES (2, 10.00, 3, 2.00, DEFAULT)
-        RETURNING id, unit_price, quantity, discount, net_amount
+        RETURNING net_amount
         """
     ).fetchone()
-    assert tuple(inserted) == (
-        2,
-        Decimal("10.00"),
-        3,
-        Decimal("2.00"),
-        Decimal("28.00"),
-    )
+    assert inserted[0] == Decimal("28.00")
 
     updated = conn.execute(
         """
         UPDATE generated_orders
         SET quantity = 5, discount = 7.50
         WHERE id = 2
-        RETURNING id, unit_price, quantity, discount, net_amount
+        RETURNING net_amount
         """
     ).fetchone()
-    assert tuple(updated) == (
-        2,
-        Decimal("10.00"),
-        5,
-        Decimal("7.50"),
-        Decimal("42.50"),
-    )
+    assert updated[0] == Decimal("42.50")
 
 
-def final_state(conn):
-    rows = conn.execute(
-        """
-        SELECT id, unit_price, quantity, discount, net_amount
-        FROM generated_orders
-        ORDER BY id
-        """
-    ).fetchall()
-    return [tuple(row) for row in rows]
-
-
-with connect() as conn:
-    install_fixture(conn)
+with psycopg.connect(DATABASE_URL, autocommit=True, connect_timeout=5) as conn:
     generated, expression, kind = declaration(conn)
     assert generated == "ALWAYS"
     assert kind == "s"
-    assert "unit_price" in expression
-    assert "quantity" in expression
-    assert "discount" in expression
+    assert expression == "((unit_price * (quantity)::numeric) - discount)", expression
 
     assert expect_direct_write_rejection(conn) == "428C9"
     prove_derivation(conn)
-    assert final_state(conn) == [(
-        2,
-        Decimal("10.00"),
-        5,
-        Decimal("7.50"),
-        Decimal("42.50"),
-    )]
+
+    rows = conn.execute(
+        "SELECT id, unit_price, quantity, discount, net_amount"
+        " FROM generated_orders ORDER BY id"
+    ).fetchall()
+    assert rows == [(2, Decimal("10.00"), 5, Decimal("7.50"), Decimal("42.50"))]
 
 print("generated-column-proof: ok")
 ```
 
-The failed direct insert uses a different fixed id from the valid row. The final-state assertion therefore proves both that PostgreSQL rejected caller authority over the generated value and that no partial row leaked from the failing statement.
+Note the expression assertion. PostgreSQL stores a normalized form, so the declared `(unit_price * quantity) - discount` comes back as `((unit_price * (quantity)::numeric) - discount)`, with the implicit cast made explicit. Assert that exact string. A test that only checks that the column names appear would pass after someone changed `-` to `+`.
 
-Psycopg maps SQLSTATE `428C9` to `GeneratedAlways`. Checking the SQLSTATE as well as the exception class keeps the assertion stable across message wording and localization. PostgreSQL's [`INSERT` reference](https://www.postgresql.org/docs/18/sql-insert.html) permits `DEFAULT` for a generated column, but that keyword only requests normal computation; it does not override the expression.
+The failed direct insert uses a different id from the valid row. The final-state assertion therefore proves two things: PostgreSQL rejected the caller's value, and the failing statement left no partial row behind.
+
+Psycopg maps SQLSTATE `428C9` to `GeneratedAlways`. Checking the SQLSTATE keeps the assertion stable across message wording and localization. PostgreSQL's [`INSERT` reference](https://www.postgresql.org/docs/18/sql-insert.html) permits `DEFAULT` for a generated column, but that keyword only requests normal computation; it does not override the expression.
 
 ### Cover expression edge cases, not random values
 
@@ -289,20 +227,46 @@ Use fixed expected results. Randomized property tests can add coverage, but they
 
 ## 3. Test generated columns with BEFORE and AFTER triggers
 
-Add a trigger case only when the migrated table has triggers or the change introduces one. The goal is to prove ordering, not merely that both features exist.
+Add a trigger case only when the migrated table has triggers or the change introduces one. The goal is to prove ordering, not that both features exist.
 
-For a stored generated column, use this sequence:
+PostgreSQL's [trigger behavior documentation](https://www.postgresql.org/docs/18/trigger-definition.html) says stored generated columns are computed after row-level `BEFORE` triggers and before row-level `AFTER` triggers. This script checks exactly that, inside a transaction it rolls back:
 
-1. A row-level `BEFORE` trigger changes a base input such as `discount`.
-2. The generated expression computes from the trigger-adjusted base row.
-3. A row-level `AFTER` trigger records the final generated value in a test audit table.
-4. The test asserts the returned row and the audit row contain the same exact result.
+```sql
+BEGIN;
+CREATE TABLE generated_audit (order_id integer, net_amount numeric(12, 2));
 
-PostgreSQL's [trigger behavior documentation](https://www.postgresql.org/docs/18/trigger-definition.html) states that stored generated columns are computed after `BEFORE` triggers and before `AFTER` triggers. Do not read the new generated value in a `BEFORE` trigger. It has not been computed yet, and changes assigned directly to it will be overwritten.
+CREATE FUNCTION cap_discount() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.discount := least(NEW.discount, 5.00);
+    RETURN NEW;
+END;
+$$;
 
-For a virtual generated column, do not design trigger logic that reads the virtual field from `NEW` or `OLD`. PostgreSQL never computes virtual generated values while triggers fire. Recompute from the base columns inside the trigger only when duplicating that rule is an intentional, reviewed tradeoff; otherwise move the dependent behavior outside the trigger.
+CREATE FUNCTION audit_net_amount() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO generated_audit VALUES (NEW.id, NEW.net_amount);
+    RETURN NULL;
+END;
+$$;
 
-This trigger test catches a subtle regression that a normal select cannot. A stored-to-virtual migration may keep query results correct while invalidating an `AFTER` trigger that previously consumed the stored generated value.
+CREATE TRIGGER cap_discount BEFORE INSERT OR UPDATE ON generated_orders
+    FOR EACH ROW EXECUTE FUNCTION cap_discount();
+CREATE TRIGGER audit_net_amount AFTER INSERT OR UPDATE ON generated_orders
+    FOR EACH ROW EXECUTE FUNCTION audit_net_amount();
+
+INSERT INTO generated_orders (id, unit_price, quantity, discount)
+VALUES (10, 10.00, 3, 9.00)
+RETURNING discount, net_amount;
+
+SELECT order_id, net_amount FROM generated_audit;
+ROLLBACK;
+```
+
+The `BEFORE` trigger caps the discount at 5.00, so the inserted row returns `discount = 5.00` and `net_amount = 25.00`, not 21.00. The `AFTER` trigger records 25.00 too, which proves it saw the final stored value computed from the adjusted base row. Run it with `psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f trigger_proof.sql` and compare the output, or port the same assertions into the Python harness.
+
+Do not read the new generated value in a `BEFORE` trigger. It has not been computed yet, and anything assigned to it directly is overwritten.
+
+Virtual generated columns are different: PostgreSQL does not compute them while triggers fire, so trigger code should not read a virtual field from `NEW` or `OLD`. Recompute from the base columns inside the trigger only when duplicating the rule is an intentional, reviewed tradeoff. This is why a stored-to-virtual migration can keep every query result correct while breaking an `AFTER` trigger that used the stored value.
 
 ## 4. Test stored and virtual columns on supported PostgreSQL versions
 
@@ -320,38 +284,54 @@ Run the real migration separately for each supported major. Do not infer Postgre
 
 Virtual columns have stricter expression rules in PostgreSQL 18: they cannot use user-defined functions or types, including indirect use through operators or casts. Stored columns do not have that particular restriction. If a migration changes kind, the test must apply the DDL on a clean database rather than checking only runtime values on an already-migrated schema.
 
-## 5. Run the proof in a disposable database
+## 5. Run the proof in a fresh copy with PGSandbox
 
-Save the harness in the repository, for example as `tests/postgres_generated_column_proof.py`, and run it through a one-shot PGSandbox session:
+The harness and trigger script apply DDL, send a forbidden write on purpose and install test triggers. They need a database that starts from the same state on every run. The open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox) gives each run its own PostgreSQL cluster copied from a template you build once:
 
 ```bash
-pgsandbox with-database \
-  --postgres-version 18 \
-  --name-hint "generated column proof" \
-  --ttl-minutes 30 \
-  --owner "agent-pr-482" \
-  --cleanup always \
-  --result-format json \
-  -- python tests/postgres_generated_column_proof.py
+export PGBIN=/usr/lib/postgresql/17/bin
+./pgsandbox build orders-v1 migrations/*.sql       # once per template version
+run=$(./pgsandbox create orders-v1 --ttl 900)      # prints {"id","url","expires"}
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")        # never log it
+uv run --with 'psycopg[binary]' python tests/generated_column_proof.py
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/trigger_proof.sql
 ```
 
-Repeat with every supported major or profile. `with-database` creates a tracked database and scoped login role, injects the credential into the child process, captures bounded credential-redacted output, and applies the selected cleanup policy. The [one-shot integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) documents the full session result contract, and the [PGSandbox MCP tool reference](/docs/mcp-tools/) covers the underlying lifecycle boundary.
+`build` runs each migration file in order as the non-superuser `sandbox` role and stops on the first error, so a generation expression that PostgreSQL rejects fails the build before any behavior test runs. `create` copies the stopped template cluster, starts it on a private Unix socket with no TCP listener, and prints the connection URL. The `trap` deletes the run whether the tests pass or fail. If the script dies first, `--ttl` (default three hours) deletes the run at its deadline. See [expiry](/docs/expiry) for the cron fallback.
 
-Do not print `PGSANDBOX_DATABASE_URL` in CI logs or PR comments. Record the PostgreSQL major or profile, migration identifier, assertion summary, child exit status, and cleanup result. Keep the raw credential inside the child environment.
+For the version matrix, build one template per major by pointing `PGBIN` at that major's server binaries, for example `orders-v1-pg17` and `orders-v1-pg18`. Template names cannot be rebuilt, so a changed migration also needs a new name. The runner's CI covers PostgreSQL 16, 17 and 18.
+
+Limits to know:
+
+- The runner is Linux only and built for one trusted account. Use synthetic data, never production rows or secrets.
+- The `sandbox` role is not a superuser and cannot run `CREATE DATABASE`.
+- Template extensions are limited to pgcrypto, citext, hstore and uuid-ossp.
+
+To test a major you have not installed, the hosted beta at pgsandbox.dev offers PostgreSQL 16, 17 and 18 through the `./pg-cloud` wrapper. It sets `DATABASE_URL` for the child command and asks for deletion when the command exits, even if it fails:
+
+```bash
+./pg-cloud --version 18 -- sh -c \
+  'psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/0001_orders.sql &&
+   uv run --with "psycopg[binary]" python tests/generated_column_proof.py'
+```
+
+The beta allows three live databases and five stored templates per account; the [API docs](/docs/api) list the other limits. The PGSandbox MCP endpoint currently exposes only account information and does not create databases. [Getting started](/docs/getting-started) and [templates](/docs/templates) cover setup.
 
 ### Interpret each failed boundary
 
 | Failed assertion | Likely problem |
 | --- | --- |
 | Expression or kind differs | Migration drift, implicit PostgreSQL 18 virtual default, or wrong schema selected |
-| Explicit value does not return `428C9` | Test targeted a normal/identity column or used the wrong insert path |
-| Insert value is wrong | Expression, type coercion, null behavior, or rounding differs |
-| Update does not recompute | Column is not generated or dependency is missing from the expression |
+| Explicit value does not return `428C9` | Test targeted a normal or identity column, or used the wrong insert path |
+| Insert value is wrong | Expression, type coercion, null behavior or rounding differs |
+| Update does not recompute | Column is not generated, or a dependency is missing from the expression |
 | `AFTER` audit differs | Trigger ordering or stored/virtual assumption is wrong |
-| One server major rejects DDL | Unsupported kind, function/type restriction, or version-specific syntax |
-| Final state has extra rows | Failed case leaked state or fixtures were not reset |
+| One server major rejects the DDL | Unsupported kind, function or type restriction, or version-specific syntax |
+| Final state has extra rows | A failed case leaked state, or the database was not fresh |
 
-Keep declaration failure separate from behavior failure. If the migrated column is wrong, stop before reporting the runtime assertions; otherwise the test produces noise against a schema it did not intend to validate.
+Fix declaration failures first. Runtime assertions mean little against a column the migration did not intend to install.
 
 ## PR-ready generated-column proof
 
@@ -359,42 +339,43 @@ Keep the review note short enough to verify:
 
 ```text
 Generated-column proof
-- target: PostgreSQL 18, PGSandbox managed-local profile
-- migration: applied the repository's real upgrade path
-- declaration: net_amount, stored (`attgenerated = s`), expected expression
+- target: PostgreSQL 17 and 18, fresh copy per run
+- migration: applied the repository's real migration files
+- declaration: net_amount, stored (attgenerated = s), exact expression matched
 - write protection: explicit value rejected with SQLSTATE 428C9
 - DEFAULT control: accepted and computed normally
 - insert/update: exact generated values matched
 - trigger boundary: BEFORE base rewrite reflected; AFTER saw stored value
 - final state: exact ordered row set
-- child exit: 0
-- cleanup: sandbox deleted
+- cleanup: run deleted
 ```
 
-For a multi-major project, add one line per major and show the generated kind each installed. Link the migration and test file. Do not attach database URLs or unbounded query output; the [bounded SQL evidence guide](/blog/postgres-run-sql-bounded-results/) explains how to keep agent-generated proof compact.
+Add one line per major showing the kind each installed. Link the migration and test file. Do not paste database URLs.
 
 ## PostgreSQL generated column testing FAQ
 
 ### How do I check whether a PostgreSQL column is generated?
 
-Query `information_schema.columns` and inspect `is_generated` plus `generation_expression`. On PostgreSQL 18, query `pg_attribute.attgenerated` when the test must distinguish stored (`s`) from virtual (`v`) generation.
+Query `information_schema.columns` and inspect `is_generated` and `generation_expression`. Query `pg_attribute.attgenerated` when the test must distinguish stored (`s`) from virtual (`v`) generation.
 
 ### Can an INSERT provide a value for a generated column?
 
-It cannot provide an explicit value. PostgreSQL permits the `DEFAULT` keyword, which requests the normal generated-column behavior. An explicit value should fail with SQLSTATE `428C9` (`generated_always`).
+Not an explicit value. PostgreSQL accepts the `DEFAULT` keyword, which requests normal generation. An explicit value fails with SQLSTATE `428C9` (`generated_always`).
 
 ### When does PostgreSQL recompute a generated column?
 
-A stored generated column is computed when a row is inserted or updated. A virtual generated column is computed when it is read. Both derive from the declared base-column expression; callers cannot override the result.
+A stored generated column is computed when a row is inserted or updated. A virtual generated column is computed when it is read. Callers cannot override either.
 
 ### Can a BEFORE trigger read a generated column?
 
-Do not read the new generated value in a `BEFORE` trigger. PostgreSQL computes stored generated columns after `BEFORE` triggers, and virtual generated columns are not computed while triggers fire. A base-column change made by a `BEFORE` trigger is reflected in the later generated result.
+Not the new value. Stored generated columns are computed after `BEFORE` triggers, and virtual ones are not computed while triggers fire. A base-column change made in a `BEFORE` trigger is reflected in the generated result.
 
 ### Are virtual generated columns available before PostgreSQL 18?
 
-No. PostgreSQL 18 introduced virtual generated columns and made virtual the default when the kind is omitted. Cross-version migrations that require stored behavior should specify `STORED` and test each supported major.
+No. PostgreSQL 18 introduced virtual generated columns and made virtual the default when the kind is omitted. Migrations that must behave the same across majors should say `STORED` and be tested on each one.
 
 ### Why use a disposable database for generated-column tests?
 
-The proof applies real migrations, deliberately sends a forbidden direct write, may install test triggers, and should run across multiple PostgreSQL majors. A disposable [Postgres database sandbox](/blog/what-is-database-sandbox/) keeps those checks task-scoped and returns an explicit cleanup result.
+The proof applies real migrations, sends a forbidden write, may install test triggers and runs on several majors. A [database sandbox](/blog/what-is-database-sandbox/) gives each run a clean start and removes it afterwards. For a whole suite, see [integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database/).
+
+*Tested December 19, 2026 with PostgreSQL 17.12 through the PGSandbox runner and Python psycopg 3. PostgreSQL 18 behavior is described from the official documentation.*
