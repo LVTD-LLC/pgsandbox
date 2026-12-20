@@ -1,219 +1,163 @@
 +++
-title = "How to Use Local Postgres Versions with Coding Agents"
+title = "How to Test Against Multiple PostgreSQL Versions with Coding Agents"
 slug = "how-to-use-local-postgres-versions-with-coding-agents"
-description = "Use PGSandbox’s managed local versioned profiles to select specific PostgreSQL majors intentionally, avoid version-mismatch failures, and keep clone/migration validation predictable for coding agents."
+description = "Test migrations and SQL on every PostgreSQL major you support: one template per major, an in-test version assertion, a CI matrix, and a hosted option for majors you have not installed."
 author = "PGSandbox Team"
 date = "2026-07-10"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+To test against several PostgreSQL versions, build one template per major from that major's own server binaries, assert the server major inside the test, and run the same migration and test suite once per major. Keep the version in the template name so a result can never be attributed to the wrong server.
 
-When coding agents need PostgreSQL features from a specific major version, choosing the wrong binary is a common source of hidden breakage. PGSandbox solves this with versioned profile selection instead of forcing agents to guess.
+Coding agents make this more important, not less. An agent that sees a green run on whatever `psql` happened to be on `PATH` will report success for a server your users do not run. The fix is to make the major an explicit input of every run and to fail fast when the server does not match.
 
-The core rule is simple: select by version where that matters, and let the profile contract carry the policy.
+*Published July 10, 2026. Updated December 20, 2026.*
 
-For local-first defaults, selecting `"postgresVersion": "18"` can resolve to a managed profile like `local-pg18`, while `"profile": "external-pg17"` keeps using a custom external instance.
+The workflow:
 
-## Why version selection is important for agent workflows
+1. Decide which majors you support and write them down in the repository.
+2. Build one template per major, pointing `PGBIN` at that major's binaries.
+3. Start every test with an assertion that the server is the expected major.
+4. Run the real migration and the suite once per major, in a fresh copy that is deleted afterwards.
+5. Record one result line per major in the PR.
 
-For agents, version matters in three places:
+## Why the PostgreSQL major matters in tests
 
-1. SQL syntax and planner behavior can vary by major version.
-2. Extension packaging and availability can differ across majors.
-3. Restore and dump compatibility depends on source and target server versions.
+Minor releases within a major are bug and security fixes. Major releases can change syntax, defaults, catalog contents and permissions, so a passing run on one major says little about another. Two documented examples:
 
-If an agent switches a test plan without pinning version, validation can look green on one run and fail on the next for reasons unrelated to product changes.
+- PostgreSQL 15 removed the default `CREATE` privilege on the `public` schema for ordinary roles. A migration that creates tables as a non-owner role can pass on 14 and fail on 15.
+- PostgreSQL 18 added virtual generated columns and made virtual the default when `STORED` is omitted. The same `GENERATED ALWAYS AS (...)` text installs a stored column on 17 and a virtual one on 18. The [generated-column testing guide](/blog/test-postgresql-generated-columns) walks through that boundary.
 
-PGSandbox’s contract makes this explicit in the tool inputs and error codes, so version drift is recoverable instead of silent.
+Tooling has a direction too. The [pg_dump documentation](https://www.postgresql.org/docs/current/app-pgdump.html) states that pg_dump can dump from older servers but refuses to dump from a server newer than its own major, and that dumps load into newer servers but are not guaranteed to load into older ones. A restore test must use the client and target majors you actually ship.
 
-## What PGSandbox can run locally by default
+## 1. Choose and record the supported majors
 
-With managed local runtime enabled, PGSandbox resolves versioned local profiles from major-specific definitions.
+Write the list where both people and agents will find it, such as the README, `AGENTS.md` or the CI file. For example: "Supported PostgreSQL: 16, 17, 18. Minimum 16." An agent working on a migration then has a concrete target instead of guessing from the local machine.
 
-- versioned local profile pattern: `local-pg<major>`
-- managed local data roots are split per major version, for example `~/.pgsandbox/postgres/versions/18/`
+If the list is long, test the oldest supported major, the newest and the one production runs. Add the others when a change touches a version-sensitive area: permissions, generated columns, `MERGE`, JSON functions, extensions or dump and restore.
 
-From the implementation and docs, local versions are discovered by numeric-major input and resolved from explicit bin-dir env vars first, then candidate locations, then `PATH`. The normalized major is what PGSandbox stores in selected profile names.
+## 2. Build one template per major
 
-The practical outcome: if you request a version it can run, it can isolate that major; if binaries are missing, it returns a recoverable version diagnostic instead of proceeding on the wrong engine.
+The open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox) builds a stopped PostgreSQL cluster once, then gives each run its own copy. `build` uses the server binaries in `PGBIN` (default `/usr/lib/postgresql/17/bin`) and stores that path with the template, so every copy of that template starts on the same major.
 
-## Choose your selector strategy: profile, postgresVersion, or both
-
-### Option A: select by `postgresVersion`
-
-Use when:
-
-- you want the latest available profile for a given major,
-- you don’t need a fixed profile name,
-- you are okay with managed local runtime discovery.
-
-Example:
-
-```json
-{
-  "nameHint": "agent-postgres-18-check",
-  "postgresVersion": "18"
-}
-```
-
-PGSandbox resolves to the matching managed profile and returns `resolvedProfile` and `resolvedPostgresVersion` in the response.
-
-### Option B: select by `profile`
-
-Use when:
-
-- you use explicit external admin URLs,
-- policy requires a custom host,
-- or you need a known alias with extra constraints.
-
-Example:
-
-```json
-{
-  "profile": "external-pg17",
-  "nameHint": "external-agent-pr-check"
-}
-```
-
-### Option C: supply both
-
-Only do this when they are intentionally coupled.
-
-If both are supplied, they must match. If they do not, PGSandbox returns `version_mismatch`.
-
-Use this only when you intentionally require `postgresVersion` as a contract check against a specific profile name.
-
-## Safe workflow for local versioning in agents
-
-1. Discover available versions and explicit profiles first.
-2. Select the target selector style (`postgresVersion` for managed local majors, `profile` for explicit policies).
-3. If missing binaries, run `ensure_postgres` (or set `PGSANDBOX_POSTGRES_<MAJOR>_BIN_DIR` / `PGSANDBOX_POSTGRES_BIN_DIR`).
-4. Run lifecycle/read SQL on the selected selector.
-5. Handle version failures with tool hints instead of blind retry.
-
-Example command flow:
+On Debian and Ubuntu, packages from the PostgreSQL apt repository install each major under `/usr/lib/postgresql/<major>/bin`, side by side. Build a template from each one:
 
 ```bash
-# Discover what versions and profiles are available.
-pgsandbox list-profiles --include-discovered-local
-
-# Prepare the requested local major if missing.
-pgsandbox ensure-postgres --postgres-version 18
-
-# Create a task-scoped sandbox on that major.
-pgsandbox create-database --postgres-version 18 --name-hint "agent-check" --ttl-minutes 45
-
-# Run a bounded agent SQL check in readonly mode.
-pgsandbox run-sql --database-id "$DATABASE_ID" --readonly --row-limit 20 --sql "select 1"
+for v in 16 17 18; do
+  PGBIN=/usr/lib/postgresql/$v/bin ./pgsandbox build app-v1-pg$v migrations/*.sql
+done
 ```
 
-The CLI and MCP tool flow is the same envelope shape. The difference is only the input shape and caller.
+`build` runs each SQL file in order as the non-superuser `sandbox` role and stops on the first error. A migration that one major rejects fails that major's build before any test runs.
 
-When the application command runs in a Docker container but the selected PostgreSQL profile runs on the host, the database URL needs a separate network decision. The [Docker container to host PostgreSQL guide](/blog/docker-connect-host-postgres/) explains `direct` versus `localContainer`, Docker Desktop and native Linux behavior, and the listener/HBA checks that still apply after the hostname resolves.
+Three rules keep the matrix honest:
 
-## Error codes that should shape your agent branching
+- **Put the major in the name.** `app-v1-pg17` cannot be confused with `app-v1-pg18` in logs or PR notes.
+- **Use a new name after any change.** Template names cannot be rebuilt. Running `build` with an existing name stops with `Template exists; use a new version name`. Change the name after editing a migration, a fixture, an extension or the server major.
+- **Keep the binaries installed.** A template records the binary path, not a copy of the binaries. If `PGBIN` points at a major that is not installed, `build` fails because it cannot find `initdb`.
 
-Version and discovery errors are stable and should be treated as control-flow signals:
+## 3. Assert the server major inside the test
 
-| Code | What it means | Recovery path |
-| --- | --- | --- |
-| `unknown_profile` | A named profile does not exist | call `list_profiles`, then retry with a valid profile
-| `version_mismatch` | Both selector fields were supplied and disagree | omit one selector unless intentional exact pairing is required |
-| `postgres_version_unavailable` | no configured profile advertises that major | choose a version from `list_profiles`, add explicit profile metadata, or rerun setup without `--admin-url` |
-| `local_postgres_unavailable` | local binaries for requested major are missing | run `ensure_postgres`; set `PGSANDBOX_POSTGRES_<MAJOR>_BIN_DIR` or `PGSANDBOX_POSTGRES_BIN_DIR` |
-| `restore_incompatible` | clone/restore target major cannot satisfy source constraints | target major must be same-or-newer than source; re-export compatible dump as needed |
+The template name is a label. The server is the fact. Make the first statement of every run check it:
 
-This map is intentionally narrow. It keeps agent retries honest: if a failure is versioned, branch on the environment, not SQL.
-
-## How to keep extension checks predictable
-
-Extensions are often the place where version mismatches become expensive.
-
-For profile-aware local tests, run extension discovery before creation:
-
-```json
-{
-  "profile": "local-pg18"
-}
+```sql
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::int / 10000 <> 17 THEN
+    RAISE EXCEPTION 'expected PostgreSQL 17, got %', current_setting('server_version');
+  END IF;
+END
+$$;
 ```
 
-Then request extension-specific operations only after you can see what the selected profile supports. This avoids failures where `CREATE EXTENSION` or restore metadata silently pushes a fallback path.
+`server_version_num` is an integer such as `170012` for 17.12, so integer division by 10000 gives the major for PostgreSQL 10 and later. Run it with `psql -v ON_ERROR_STOP=1` so a mismatch fails the job. In application tests, read the same setting at startup and compare it to the major the job requested.
 
-For local profile selection, remember that extension scripts can require server-level setup. PGSandbox returns `extension_setup_required` when the server package or preload path does not match the requested extension flow.
+This catches the common failure in agent runs: the job meant to test 18, but a default path, a cached template or a stale environment variable gave it 17.
 
-The [PostgreSQL extension sandbox testing guide](/blog/test-postgres-extensions-locally/) turns that preflight into a complete proof: confirm profile availability and allowlist approval, provision through the lifecycle-admin connection, exercise the required function or index through the restricted sandbox role, test the migration or restore path, record the installed version, and clean up the task database.
+## 4. Run the same suite once per major
 
-## A practical versioning decision matrix for agents
+Create a fresh copy, export its URL, run the suite, then delete the copy:
 
-Before any major change, use this matrix:
+```bash
+v=17
+run=$(./pgsandbox create app-v1-pg$v --ttl 900)    # prints {"id","url","expires"}
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")       # never log it
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/assert_pg17.sql
+npm test
+```
 
-- **Can existing workflow use managed local defaults?**
-  - yes → prefer `postgresVersion`
-  - no → use the exact `profile`
-- **Need deterministic test reproducibility across runs and hosts?**
-  - yes → pin an explicit `profile` when available
-- **Hit `local_postgres_unavailable`?**
-  - run `ensure_postgres` with `postgresVersion`, or fallback to explicit bin paths
-- **Need local compatibility across developer machines?**
-  - keep version choice in repo docs and include it in PR-ready SQL proof summaries
+Each copy is an independent cluster on a private Unix socket with no TCP listener, owned by a non-superuser role with a random password. The `trap` deletes the run whether tests pass or fail. If the process dies first, the TTL (default three hours, at most 10800 seconds) deletes it at the deadline. See [expiry](/docs/expiry) for the cron fallback.
 
-## Before you hand this to an agent, include these fields in the runbook
+In CI, make the major a matrix value rather than a loop inside one job, so each major reports its own pass or failure. The runner's own CI does exactly this: a matrix of 16, 17 and 18, each using the official `postgres:<major>-bookworm` image and `PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin`.
 
-Add these to your PR notes so reviewers can trust the database proof:
+Limits to know:
 
-- selector used (`profile` or `postgresVersion`)
-- target Postgres major
-- `pg_dump/pg_restore` path expectations when cloning
-- extension inventory check result
-- whether `ensure_postgres` was required
-- normalized failure code and exact hint used when recovery happened
+- The runner is Linux only and built for one trusted account. Use synthetic data, never production rows or secrets.
+- The `sandbox` role is not a superuser and cannot run `CREATE DATABASE`.
+- Template extensions are limited to pgcrypto, citext, hstore and uuid-ossp, and each major needs its own extension packages installed.
 
-That record is what turns a temporary task check into a repeatable workflow.
+## 5. Test a major you have not installed
 
-## Common versioning mistakes
+Installing three majors on every laptop and agent machine is often the real obstacle. The hosted beta at pgsandbox.dev runs PostgreSQL 16, 17 and 18 through the `./pg-cloud` wrapper from the runner repository. It needs [uv](https://docs.astral.sh/uv/) and an API key from Settings, not local server packages:
 
-### Mistake 1: mixing `profile` and `postgresVersion` for convenience
+```bash
+./pg-cloud --version 18 -- sh -c \
+  'psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/assert_pg18.sql &&
+   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f migrations/0001_init.sql &&
+   npm test'
+```
 
-That pattern hides intent. If you do it by accident, PGSandbox tells you with `version_mismatch`.
+The wrapper sets `DATABASE_URL` for the child command and requests deletion when the command exits, even if it fails. Pass `--version` every time: the API docs state that a request without a version gets PostgreSQL 16. Hosted templates record a version as well, so `./pg-cloud --template app-v1-pg18 -- npm test` reuses a prepared schema. The beta allows three live databases and five stored templates per account; the [API docs](/docs/api) list the other limits and the extensions available. [Getting started](/docs/getting-started) and [templates](/docs/templates) cover setup.
 
-### Mistake 2: hardcoding default local profile assumptions
+## Read a failure by where it happened
 
-`local` and `local-pg18` are not interchangeable unless you intentionally request it. If feature parity differs across major versions, tests become noisy.
+| Where it failed | Likely cause |
+| --- | --- |
+| Template build for one major | The migration uses syntax, a function, a default or a permission that major treats differently |
+| Version assertion | Wrong `PGBIN`, wrong template name, or the job did not pass a version |
+| Tests on one major only | Behavior changed between majors: planner, defaults, generated-column kind, JSON functions |
+| Restore step | Dump taken with a newer pg_dump than the target, or loaded into an older server |
+| Every major | Ordinary bug in the change. Version is not the problem; fix the SQL |
 
-### Mistake 3: re-running a failing SQL mutation for a version issue
+A failure on one major is a compatibility result, not a flaky test. Do not retry it until it passes. Either fix the migration so it means the same thing everywhere, or record the major as unsupported.
 
-A version mismatch is not a query bug. Retry after correction of profile/version selection.
+## PR-ready version note
 
-### Mistake 4: ignoring clone preflights
+Keep it short enough to verify:
 
-For agent cloning workflows, verify version compatibility up front and handle `restore_incompatible` before spending runtime on a long `pg_restore` retry path.
+```text
+PostgreSQL version proof
+- supported: 16, 17, 18 (from README)
+- 16: template app-v2-pg16 built, server 16.x asserted, suite passed
+- 17: template app-v2-pg17 built, server 17.12 asserted, suite passed
+- 18: hosted --version 18, server 18.x asserted, suite passed
+- version-sensitive area: generated column declared STORED on all majors
+- cleanup: all runs deleted
+```
 
-## Related pages you should read first
-
-- [Postgres MCP Server Error Handling for Coding Agents](https://pgsandbox.dev/blog/postgres-mcp-server-error-handling-coding-agents/) for the full error-code branching map.
-- [Postgres MCP Tool Contract](https://pgsandbox.dev/docs/mcp-tools/) for version and profile input rules.
-- [How to Use Postgres EXPLAIN Plans for Agent SQL Review](https://pgsandbox.dev/blog/postgres-explain-plan-agent-sql/) to separate planning failures from execution failures.
+Record the full server version each run reported. Link the CI jobs. Do not paste database URLs.
 
 ## FAQ
 
-### Do I have to pass both `profile` and `postgresVersion`?
+### How do I check which PostgreSQL version a test connected to?
 
-No. Most tasks pass one selector. Use both only when the profile and major intentionally must match.
+Run `SHOW server_version;` for the readable version or `SELECT current_setting('server_version_num');` for an integer you can compare. The `psql --version` output describes the client on your machine, not the server.
 
-### Can a single profile support many majors?
+### Can one PostgreSQL template serve several majors?
 
-A single local profile maps to one major when managed locally and explicit values can still define broader behavior in project config. In practice, one major profile avoids ambiguity.
+No. A data directory belongs to one major, and a server of another major will not start on it. Build one template per major from that major's binaries.
 
-### What happens if `PGSANDBOX_POSTGRES_18_BIN_DIR` is set?
+### Do I need to test every minor release?
 
-PGSandbox checks versioned env vars first for exact major requests. That gives deterministic local version control when package manager installs do not match your exact target.
+Usually not. Minor releases fix bugs and security issues within a major. Track the latest minor of each supported major and pin the minor only when you are reproducing a specific bug.
 
-### Does `ensure_postgres` install PostgreSQL?
+### Can I install several PostgreSQL versions on one machine?
 
-For local majors it attempts package-manager installation where available, then starts the managed local runtime. If installation is unavailable, errors include actionable hint text and detected available methods.
+Yes. Debian and Ubuntu packages from the PostgreSQL apt repository install each major under its own `/usr/lib/postgresql/<major>/bin`. The runner never uses `PATH` to pick a server; it uses the directory in `PGBIN`.
 
-## AEO-ready answer summary
+### Why use a disposable database for version tests?
 
-If you want a one-line operational answer, use this in your agent note:
+Each major needs a known starting state, and a migration test changes it. A [database sandbox](/blog/what-is-database-sandbox) gives every run a clean copy and removes it afterwards. For whole suites, see [integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database).
 
-> Use `postgresVersion` for managed local majors and use explicit profiles for fixed external policies; if both selectors disagree, PGSandbox returns `version_mismatch` and you should rerun with one selector and the same recovery plan.
+*Tested December 20, 2026 with PostgreSQL 17.12 through the PGSandbox runner: template build, server-major assertion (passes for 17, fails with the expected message for 18), a build against a missing PostgreSQL 18 binary directory, and the rebuild-name guard. PostgreSQL 16 and 18 runs are described from the runner's CI matrix and the PostgreSQL documentation; the hosted path was not run for this update.*
