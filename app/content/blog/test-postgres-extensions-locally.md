@@ -1,324 +1,197 @@
 +++
-title = "How to Test PostgreSQL Extensions in Disposable Sandboxes"
+title = "How to Test PostgreSQL Extensions as a Non-Superuser"
 slug = "test-postgres-extensions-locally"
-description = "Test PostgreSQL extension availability, installation, behavior, migration compatibility, and cleanup in a disposable task database."
+description = "Test a PostgreSQL extension the way your app will use it. Tested commands for trusted and superuser-only extensions, a proof script, and fixes for the \"permission denied to create extension\" errors."
 author = "PGSandbox Team"
 date = "2026-07-19"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+To test a PostgreSQL extension, install it in a disposable database, connect as the same kind of role your application uses, and assert three things: the installed version, the role's privileges and the one behavior your code depends on. Testing as `postgres` proves less than it seems, because a superuser can install and run things your application cannot.
 
-To test PostgreSQL extensions locally, first confirm that the selected PostgreSQL profile exposes the extension in `pg_available_extensions`. Create a disposable database with the extension requested, verify its installed version in `pg_extension`, run an application-level behavior check, test the real migration or restore path, capture schema evidence, and delete the sandbox.
+The first question is whether the extension is trusted. Trusted extensions can be installed by an ordinary role that may create objects in the database. The rest need a superuser, and some also need a server restart. That decides how you set up the test.
 
-Do not stop at `CREATE EXTENSION` succeeding. That proves installation in one database. It does not prove that the extension exists on every target PostgreSQL major, that the application uses it correctly, that a restore can reproduce it, or that the task left no shared state behind.
+*Published July 19, 2026. Updated December 22, 2026.*
 
-PGSandbox turns those concerns into a reviewable local workflow. The agent works through a generated role in a tracked database, while lifecycle operations remain behind the MCP server's admin connection.
+## Check whether the extension is available and trusted
 
-## PostgreSQL extension test workflow at a glance
+```sql
+SELECT name, version, trusted, superuser
+FROM pg_available_extension_versions
+WHERE name IN ('pg_trgm', 'pg_stat_statements')
+ORDER BY name, version;
+```
 
-Use this sequence for an application or migration that depends on an extension:
+No rows means the extension's files are not installed on that server. Install its operating system package first; SQL cannot do that. The [catalog documentation](https://www.postgresql.org/docs/current/view-pg-available-extension-versions.html) describes each column.
 
-1. Select the same PostgreSQL major or explicit profile used by the target environment.
-2. Call `list_extensions` before creation and confirm that the extension is available.
-3. Call `create_database` with the extension in `extensions`.
-4. Call sandbox-scoped `list_extensions` and record the installed version.
-5. Run one behavior test that exercises the feature the application needs.
-6. Run the actual migration, seed, or clone path and capture the schema result.
-7. Delete the sandbox, or retain it only under an intentional TTL and owner policy.
+- `trusted = true`: a role with `CREATE` on the database can install it.
+- `trusted = false` and `superuser = true`: only a superuser can install it.
 
-This is the short version. The rest of the guide explains why each step exists and what evidence belongs in a pull request.
+On Debian's PostgreSQL 17.12, these are the common ones:
 
-## Use the five-gate Extension Proof Contract
+| Trusted | Superuser only |
+| --- | --- |
+| btree_gin, btree_gist, citext, fuzzystrmatch, hstore, intarray, ltree, pg_trgm, pgcrypto, tablefunc, unaccent, uuid-ossp | dblink, file_fdw, pageinspect, pg_buffercache, pg_stat_statements, postgres_fdw |
 
-Extension testing becomes clearer when you separate five gates that are often collapsed into one:
+Check the server you deploy to as well. Managed providers often have their own rules for who can install what, so a local result does not settle that question.
 
-| Gate | Question | Evidence |
+## Fix the CREATE EXTENSION error you got
+
+The hint tells the two permission errors apart. The first line is almost the same in both.
+
+| Message | Meaning | Fix |
 | --- | --- | --- |
-| Availability | Does this PostgreSQL profile have the extension's control and script files? | Profile-scoped `list_extensions` result |
-| Installation | Can the lifecycle admin install the profile-allowed extension in a new database? | `create_database.installedExtensions` and sandbox-scoped `list_extensions` |
-| Behavior | Does the exact function, type, operator, or index needed by the application work? | Small deterministic `run_sql` assertion |
-| Migration compatibility | Can the real migration, schema clone, or restore reproduce the dependency? | Repo command result plus schema digest or diff |
-| Cleanup | Did the test remove its database and generated role without touching unrelated resources? | `delete_database` result; retained resources need an explicit later cleanup plan |
+| `Must have CREATE privilege on current database to create this extension.` | The extension is trusted; the role lacks a grant | `GRANT CREATE ON DATABASE app TO migrator;` |
+| `Must be superuser to create this extension.` | The extension is not trusted | Have an administrator install it before migrations run |
+| `extension "vector" is not available` | The files are missing from the server | Install the package for that PostgreSQL major |
+| `must be loaded via "shared_preload_libraries"` | It is installed but not loaded at startup | Set the parameter and restart |
 
-This framework is the information-gain layer missing from most extension installation guides. An extension can pass availability and fail installation because it needs more privilege. It can pass installation and fail behavior because the application assumes a different version. It can pass a hand-written smoke test and fail a clone because the source archive carries a server-specific extension entry.
+Do not make the application role a superuser to get past the second error. The migration will then pass in tests and fail wherever the role is ordinary, which is usually production.
 
-Treat the gates independently. The final result is easier for an agent to diagnose and easier for a reviewer to trust.
+## Test a trusted extension
 
-## 1. Match the PostgreSQL profile before testing extensions
+This example uses pg_trgm for fuzzy product search. Put the extension, the table and the index in one file, `products.sql`:
 
-Extension availability belongs to a PostgreSQL installation and profile, not to the abstract name "Postgres." Package sets differ across operating systems, distribution repositories, container images, managed providers, and major versions.
+```sql
+CREATE EXTENSION pg_trgm;
 
-Start by selecting the same major or explicit profile that matters to the task. The [local PostgreSQL version guide](/blog/how-to-use-local-postgres-versions-with-coding-agents/) explains when to use `postgresVersion` and when to pin a named profile.
+CREATE TABLE products (
+  id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  name text NOT NULL
+);
+CREATE INDEX products_name_trgm_idx ON products USING gin (name gin_trgm_ops);
 
-For a managed local PostgreSQL 18 check, discover the profile first:
-
-```json
-{
-  "includeDiscoveredLocal": true
-}
+INSERT INTO products (name)
+VALUES ('postgres sandbox'), ('garden hose'), ('postgres sandboxes');
 ```
 
-Then ask PGSandbox for the extensions visible on that major:
+The open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox) runs that file as `sandbox`, a role that owns the database but is not a superuser. If the extension needs more than that, the build fails here and leaves no template:
 
-```json
-{
-  "postgresVersion": "18"
-}
+```bash
+export PGBIN=/usr/lib/postgresql/17/bin
+./pgsandbox build products-v1-pg17 products.sql
+
+run=$(./pgsandbox create products-v1-pg17 --ttl 900)
+id=$(printf %s "$run" | jq -r .id)
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(printf %s "$run" | jq -r .url)   # never log it
+
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f proof.sql
 ```
 
-That second payload is for `list_extensions`. A profile-scoped result includes `resolvedProfile`, `resolvedPostgresVersion`, and `availableExtensions`. Each available entry comes from PostgreSQL's `pg_available_extensions` view and includes the extension name, default version, optional installed version, and control-file comment.
+The runner also has an `--extension` option, which installs as superuser before your files run. It accepts only pgcrypto, citext, hstore and uuid-ossp. For pg_trgm and other trusted extensions, use `CREATE EXTENSION` in your own SQL as above. That is also the better test, because it exercises the statement your migration will run.
 
-PostgreSQL's [official catalog view documentation](https://www.postgresql.org/docs/current/view-pg-available-extensions.html) draws the important boundary: `pg_available_extensions` lists extensions available for installation, while `pg_extension` shows extensions installed in the current database.
+### The proof script
 
-Do not treat this discovery result as proof that the application dependency is active. It clears only the availability gate.
+`proof.sql` fails with a non-zero exit code if any assumption is wrong:
 
-### Available is not the same as installed
+```sql
+DO $$
+BEGIN
+  IF (SELECT extversion FROM pg_extension WHERE extname = 'pg_trgm')
+     IS DISTINCT FROM '1.6' THEN
+    RAISE EXCEPTION 'pg_trgm 1.6 is not installed';
+  END IF;
 
-PostgreSQL extension packages normally place a control file and SQL scripts where the server can find them. That makes the extension available. `CREATE EXTENSION` then runs the extension script and registers the resulting objects in one database.
+  IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'test is running as a superuser';
+  END IF;
 
-The distinction matters because extensions are database-local registrations. PostgreSQL's [extension packaging documentation](https://www.postgresql.org/docs/current/extend-extensions.html) states that extensions are known only within one database; cluster-wide objects such as roles and tablespaces cannot be extension members.
-
-The server package can therefore be present while a fresh task database has no installed extension entry. That is normal and is exactly what a clean sandbox should reveal.
-
-## 2. Create a disposable database with the extension requested
-
-After availability passes, request the extension as part of sandbox creation:
-
-```json
-{
-  "postgresVersion": "18",
-  "nameHint": "pg-trgm-extension-proof",
-  "ttlMinutes": 45,
-  "owner": "agent-extension-check",
-  "labels": {
-    "repo": "example-app",
-    "workflow": "extension-proof"
-  },
-  "extensions": ["pg_trgm"]
-}
+  IF (SELECT array_agg(name ORDER BY name)
+      FROM products WHERE name % 'postgres sandbx')
+     IS DISTINCT FROM ARRAY['postgres sandbox', 'postgres sandboxes'] THEN
+    RAISE EXCEPTION 'fuzzy match returned the wrong products';
+  END IF;
+END $$;
 ```
 
-PGSandbox trims extension names, lowercases them, removes duplicates, and accepts only single identifiers containing letters, numbers, underscores, or hyphens. It checks the selected target's `pg_available_extensions` view before executing `CREATE EXTENSION IF NOT EXISTS`.
+Replace the last check with the function, operator or type your application uses. The version check matters because `CREATE EXTENSION IF NOT EXISTS` accepts whatever version is already there. Set the expected version to the one in production.
 
-Requested extension installation is a lifecycle operation: PGSandbox uses the profile admin connection, scoped to the new database, after checking the profile's `allowedExtensions` policy. The returned sandbox role remains restricted. Successful provisioning proves that the approved setup path works; application behavior and migration checks must still run through the task role.
+### Check that the index can be used
 
-The [MCP tool contract](/docs/mcp-tools/) documents three useful failure branches:
+On a three-row table PostgreSQL will normally choose a sequential scan, which says nothing about the index. Turn that option off for one transaction:
 
-- `extension_not_allowed` means the selected profile has not authorized the requested extension. PGSandbox rejects the request before creating resources.
-
-- `invalid_extensions` means the name is malformed, unavailable on the selected profile, or failed normal installation.
-- `extension_setup_required` means PostgreSQL reported a recognized server-level requirement, such as preload configuration.
-
-PGSandbox removes the new database and generated role if requested extension installation fails during `create_database`. The implementation creates the role and database, attempts installation, and then rolls both resources back on error. That rollback behavior is worth testing because a failed extension check should not accumulate half-created task databases.
-
-### Privilege failures are useful evidence
-
-PostgreSQL's [`CREATE EXTENSION` documentation](https://www.postgresql.org/docs/current/sql-createextension.html) says a trusted extension can be installed by a user that has `CREATE` privilege on the current database. Extensions that are not trusted generally require superuser privileges.
-
-PGSandbox separates provisioning from task SQL. Managed-local profiles allow `pgcrypto`, `pg_stat_statements`, `pg_trgm`, `uuid-ossp`, and `vector` by default. Explicit profiles allow no privileged extension installation until the operator configures `allowedExtensions`. The lifecycle admin must have the required installation privileges; package availability alone does not grant that authority.
-
-Extensions installed by this lifecycle path remain owned by the lifecycle role. The sandbox role is not granted extension-management authority merely because it can use the extension. A direct `CREATE EXTENSION` issued through `run_sql` instead runs as the sandbox role and is subject to that role's PostgreSQL privileges.
-
-Do not repair the failure by granting the coding agent a superuser login. Configure an explicit profile for the extension, document the requirement, or choose a different test environment. The [PGSandbox architecture](/docs/architecture/) keeps lifecycle authority and task SQL authority separate for this reason.
-
-## 3. Verify the installed extension and version
-
-A successful creation response returns normalized names under `installedExtensions`. Follow it with sandbox-scoped discovery:
-
-```json
-{
-  "databaseId": "sandbox-id"
-}
+```sql
+BEGIN;
+SET LOCAL enable_seqscan = off;
+EXPLAIN (COSTS OFF) SELECT name FROM products WHERE name ILIKE '%sandbox%';
+ROLLBACK;
 ```
 
-This `list_extensions` call reports both available and installed entries for the selected sandbox. Record the installed name and version, not only a boolean.
+A `Bitmap Index Scan on products_name_trgm_idx` shows that the operator class supports the query. It does not show that the index is faster on your data. That needs realistic row counts, as covered in [reviewing agent SQL with EXPLAIN](/blog/postgres-explain-plan-agent-sql).
 
-PostgreSQL's [`pg_extension` catalog](https://www.postgresql.org/docs/current/catalog-pg-extension.html) stores the extension name, owner, namespace, relocatability flag, and version. PGSandbox reads `extname` and `extversion` from that catalog for its installed extension result.
+## Test an extension that needs a superuser
 
-If you need a small SQL assertion as well, use a bounded read:
+The runner will not install these, on purpose. Its build runs your SQL as an ordinary role, and there is no option to add server settings. The hosted beta has a fixed list too: pgcrypto, uuid-ossp, hstore, citext, pg_trgm and btree_gist.
 
-```json
-{
-  "databaseId": "sandbox-id",
-  "readonly": true,
-  "rowLimit": 20,
-  "sql": "SELECT extname, extversion FROM pg_extension WHERE extname = 'pg_trgm'"
-}
+Use a throwaway cluster that you administer. This script starts one with pg_stat_statements preloaded, installs the extension as `postgres`, tests as `app` and removes everything on exit:
+
+```bash
+#!/usr/bin/env bash
+set -eu
+export PATH=/usr/lib/postgresql/17/bin:$PATH
+dir=$(mktemp -d /tmp/pgx.XXXXXX)
+trap 'pg_ctl -D "$dir/data" -m fast -w stop >/dev/null; rm -rf "$dir"' EXIT
+
+initdb -D "$dir/data" -U postgres -A trust --no-locale --encoding=UTF8 >/dev/null
+pg_ctl -D "$dir/data" -l "$dir/log" -w start >/dev/null \
+  -o "-k $dir -c listen_addresses= -c shared_preload_libraries=pg_stat_statements"
+export PGHOST=$dir PGUSER=postgres PGDATABASE=postgres
+
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+CREATE ROLE app LOGIN;
+CREATE EXTENSION pg_stat_statements;
+SQL
+
+PGUSER=app psql -X -v ON_ERROR_STOP=1 \
+  -c 'SELECT count(*) >= 0 AS readable FROM pg_stat_statements'
 ```
 
-Do not use `CREATE EXTENSION IF NOT EXISTS` as your verification query. PostgreSQL warns that `IF NOT EXISTS` only suppresses the error when an extension with that name already exists; it does not guarantee that the existing extension matches what would have been created.
+Run it as a normal Linux user, since `initdb` refuses to run as root. The cluster has no TCP listener and its socket sits in a directory only you can open. It uses `trust` authentication, so do not hand it to untrusted code.
 
-Version evidence matters when a migration uses a function or operator introduced in a newer extension release. "Installed" is too coarse for a compatibility claim.
+Leave out the preload setting and `CREATE EXTENSION` still succeeds. The query then fails with `pg_stat_statements must be loaded via "shared_preload_libraries"`. A test that stops at installation would have passed.
 
-## 4. Test the behavior the application actually needs
+The split between the two roles is the point. An administrator installs, the application only uses. If your migrations contain `CREATE EXTENSION` for one of these, move that line into the provisioning step.
 
-An installation check should be followed by one narrow behavior test. Choose the function, type, operator, index method, or migration statement that makes the extension necessary for this application.
+## Who owns a trusted extension
 
-For `pg_trgm`, PostgreSQL's [official module documentation](https://www.postgresql.org/docs/current/pgtrgm.html) exposes `similarity(text, text)` and supports GiST and GIN indexes through trigram operator classes. A useful smoke test can prove both function execution and the index definition the application migration expects.
+When an ordinary role installs a trusted extension, that role owns the extension, but the functions and operators inside it belong to the bootstrap superuser. The [CREATE EXTENSION documentation](https://www.postgresql.org/docs/current/sql-createextension.html) spells this out: the installing role can drop the extension but cannot modify the objects in it.
 
-Create a small table:
+Two consequences for tests:
 
-```json
-{
-  "databaseId": "sandbox-id",
-  "sql": "CREATE TABLE extension_probe (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, body text NOT NULL)",
-  "rowLimit": 10
-}
-```
+- Dropping is possible. `DROP EXTENSION pg_trgm` is refused while the index depends on it, and `DROP EXTENSION pg_trgm CASCADE` removes the index without asking again. Review any migration containing that `CASCADE`.
+- A database dump may include `COMMENT ON EXTENSION`, which only the owner can run. The [clone guide](/blog/how-to-clone-postgres-database-sandbox) shows the resulting error and how to avoid it.
 
-Create the intended index:
+## What we tested
 
-```json
-{
-  "databaseId": "sandbox-id",
-  "sql": "CREATE INDEX extension_probe_body_trgm_idx ON extension_probe USING GIN (body gin_trgm_ops)",
-  "rowLimit": 10
-}
-```
+On December 22, 2026, with PostgreSQL 17.12 on Debian and the runner at commit 76a9353:
 
-Then run a read-only function assertion:
+- Building with `CREATE EXTENSION` in the SQL file worked for pg_trgm and btree_gist. pg_trgm was owned by `sandbox`.
+- pg_stat_statements, postgres_fdw, dblink, file_fdw and pageinspect each stopped the build with `Must be superuser to create this extension`.
+- `--extension pg_trgm` was rejected as an invalid choice.
+- The proof script passed on two copies. After `DROP EXTENSION pg_trgm CASCADE` in the first, it failed there with exit code 3 and still passed in the second.
+- In the throwaway cluster, a role without `CREATE` on the database got the first hint in the table above, and the same command worked after the grant.
+- pg_stat_statements was readable by `app` with the preload setting and failed without it.
 
-```json
-{
-  "databaseId": "sandbox-id",
-  "readonly": true,
-  "rowLimit": 5,
-  "sql": "SELECT similarity('postgres sandbox', 'postgres sandboxes') AS score"
-}
-```
+We did not test pgvector, because its package was not on the test host, or the hosted service. The [pgvector control file](https://github.com/pgvector/pgvector/blob/master/vector.control) did not mark it as trusted when we checked, so plan for a superuser to install it.
 
-The score itself is not a benchmark. It proves that the expected function resolves and executes under the sandbox role. The index creation proves that the intended operator class is available to the migration.
-
-For another extension, replace these statements with the smallest behavior that expresses the real dependency. A `vector` application should test the exact column type and operator used by its migration. An `hstore` application should test its key/value operators. A foreign-data wrapper needs a more deliberate server and credential boundary than a pure SQL function.
-
-Avoid generic checks such as `SELECT 1`. They prove the database connection, not the extension.
-
-## 5. Run the real migration or clone path
-
-Hand-written SQL can clear the behavior gate while the repository migration still fails. Run the real command against the same sandbox after the focused smoke test.
-
-The [database migration testing workflow](/blog/database-migration-testing-agent-pr/) covers the full repo-command path. For extension-dependent work, add three fields to the proof:
-
-- selected PostgreSQL profile and major,
-- extension name and installed version,
-- whether the migration creates the extension or expects it to exist already.
-
-Use `schema_digest`, `schema_diff`, or a named schema snapshot around the command. PGSandbox digests include extension names and versions, and schema diffs report added, removed, or changed extensions. The [schema snapshot guide](/blog/postgres-schema-snapshots-agent-migration-reviews/) shows how to turn the before/after shape into compact reviewer evidence.
-
-This catches a common ownership ambiguity. If application migrations contain `CREATE EXTENSION`, the migration runner needs enough authority for that extension. If platform setup installs the extension beforehand, the migration should test against an environment that reflects that contract instead of gaining extra privilege for convenience.
-
-### Cloning needs an explicit extension policy
-
-`clone_database` accepts two different extension controls:
-
-- `extensions` installs target extensions in the empty sandbox before `pg_restore`.
-- `excludeSourceExtensions` removes selected source extension entries from the restore archive.
-
-PGSandbox skips the source `pg_stat_statements` extension entry by default because a sandbox role commonly cannot create that observability extension. Add other environment-specific source extensions to `excludeSourceExtensions` only after deciding that the application schema does not depend on them.
-
-If the task needs query collection rather than merely excluding source observability state, use the dedicated guide to [testing `pg_stat_statements` in an agent sandbox](/blog/test-pg-stat-statements-agent-sandboxes/). It separates server preload and restart state from database registration, task-role visibility, workload proof, and cleanup.
-
-Example schema-only clone shape:
-
-```json
-{
-  "sourceDatabaseUrl": "<provide through a secret input>",
-  "postgresVersion": "18",
-  "schemaOnly": true,
-  "extensions": ["pg_trgm"],
-  "excludeSourceExtensions": ["auto_explain"],
-  "nameHint": "extension-clone-proof",
-  "ttlMinutes": 45
-}
-```
-
-Never paste a real source database URL into a prompt, issue, log, or tracked file. The placeholder above marks a secret input boundary, not a value to replace in documentation.
-
-Installing target extensions before restore lets restored objects refer to their types, functions, and operator classes. Excluding a source extension is different: it tells the clone workflow that the target test does not need that source-only registration. Mixing those two intentions produces fragile restores.
-
-## 6. Record a PR-ready extension proof packet
-
-A reviewer should not need the sandbox password or raw command transcript. Record the stable evidence:
-
-```text
-PostgreSQL extension proof:
-- profile: local-pg18
-- resolvedPostgresVersion: 18
-- extension: pg_trgm
-- availableDefaultVersion: <from list_extensions>
-- installedVersion: <from sandbox list_extensions>
-- behavior: similarity() resolved; GIN gin_trgm_ops index created
-- repoMigrationExitCode: 0
-- schemaDiff: expected extension/index changes only
-- cleanup: sandbox database and role deleted
-```
-
-Keep credential-bearing connection strings out of the packet. Use the sandbox id only when the review system is private and the id helps an operator inspect retained metadata.
-
-If a gate fails, include the normalized error code and the next action. The [Postgres MCP error handling guide](/blog/postgres-mcp-server-error-handling-coding-agents/) explains why agents should branch on stable codes rather than retrying the same request with broader privileges.
-
-## 7. Delete the extension sandbox
-
-Delete the known sandbox when the proof is complete:
-
-```json
-{
-  "databaseId": "sandbox-id"
-}
-```
-
-This `delete_database` call removes the tracked database and generated role through the lifecycle boundary. Do not manually drop only the database and leave the role or PGSandbox metadata behind.
-
-TTL is a recovery control, not the normal completion path. A 45-minute TTL records when an interrupted task becomes eligible for `cleanup_expired`; it does not delete the resource automatically. Call expired cleanup explicitly or use a user-owned scheduler. A successful workflow should still delete its known resource. Shared profiles should also attach a stable owner and low-cardinality labels so cleanup remains scoped.
-
-The cleanup gate is part of extension correctness because extension tests often fail during environment setup. A workflow that proves the SQL but leaves a trail of failed databases is not production-ready automation.
-
-## Common PostgreSQL extension testing mistakes
-
-### Testing whatever version happens to be on the laptop
-
-The test can pass locally and fail on the target major or image. Select a version or profile explicitly and record the resolved version.
-
-### Treating availability as installation
-
-An entry in `pg_available_extensions` means PostgreSQL can see the extension package. Check `pg_extension` in the sandbox to prove installation.
-
-### Using admin credentials for behavior tests
-
-That hides application privilege and ownership failures. Let the approved lifecycle path provision requested extensions, then run application checks through the task database role. If the real deployment expects an application migration to install or update an extension itself, test that separate privilege requirement explicitly; provisioning success does not prove it.
-
-### Checking only the extension name
-
-Capture `extversion`, then exercise the exact feature used by the application. Extension names stay stable while behavior and available update paths can change.
-
-When the dependency is already deployed, use the [PostgreSQL extension upgrade testing workflow](/blog/test-postgres-extension-upgrades/) to inspect the packaged path and compare an upgraded sandbox with a new-database target lane.
-
-### Ignoring clone and restore ordering
-
-An extension-dependent schema can fail during restore even after a manual smoke test passes. Install required target extensions before restore and exclude only source-specific entries that the target does not need.
-
-### Keeping raw database URLs in test artifacts
-
-Extension proof needs profile, version, catalog state, behavior, schema results, and cleanup. It does not need a password-bearing URL.
-
-## Frequently asked questions
+## FAQ
 
 ### How do I list installed PostgreSQL extensions?
 
-Query `pg_extension` in the target database, or use sandbox-scoped `list_extensions` with a PGSandbox `databaseId` or `databaseName`. `pg_extension` shows installed entries and versions. `pg_available_extensions` answers a different question: which extension packages PostgreSQL can install.
+Run `\dx` in psql, or `SELECT extname, extversion FROM pg_extension;` from any client. Both show only the current database. Use `pg_available_extensions` for what could be installed.
 
-### Are PostgreSQL extensions installed per database or per server?
+### Are extensions installed per database or per server?
 
-The extension package files are available to a PostgreSQL installation, while `CREATE EXTENSION` registers the extension and its objects in one database. PostgreSQL documents extensions as database-local; roles, databases, and tablespaces cannot be extension members because those objects are cluster-wide.
+Both, in two steps. The package puts files on the server once. `CREATE EXTENSION` then registers the extension in one database, so every new database needs it again unless its template already has it.
 
-### Why can requested extension provisioning fail when the package is available?
+### Should a migration run CREATE EXTENSION?
 
-Availability proves that PostgreSQL can find the extension control and script files. Requested provisioning also needs the selected profile's allowlist, sufficient lifecycle-admin privileges, and any required server configuration. Check `extension_not_allowed`, `invalid_extensions`, or `extension_setup_required` and fix the profile setup instead of granting the coding agent broad cluster privileges.
+Yes for a trusted extension, if the migration role has `CREATE` on the database in every environment. For anything else, install it during provisioning and have the migration assume it exists.
 
-### Should the application migration run CREATE EXTENSION?
+### How do I test an extension upgrade?
 
-Only if the migration role is intentionally allowed to install that extension in every target environment. Otherwise, make extension installation a documented platform prerequisite and test migrations against a sandbox where the extension is installed through that same setup boundary.
+Install the old version with `CREATE EXTENSION name VERSION 'x'`, add data that uses it, run `ALTER EXTENSION name UPDATE`, then run the same proof script with the new version number. Update scripts have to exist on the server for that path.
 
-### How do I test an extension-dependent database clone?
+### Can a coding agent run these tests?
 
-Request required target extensions through `clone_database.extensions` so PGSandbox installs them before `pg_restore`. Use `excludeSourceExtensions` only for source-specific entries the sandbox does not need. Then verify the installed versions and run the application's behavior check after restore.
+Yes. Give it the URL of one [disposable copy](/docs/getting-started) and the proof script. It can drop the extension or break the schema, and the next copy starts clean. See [templates](/docs/templates) for building one from your own migrations.

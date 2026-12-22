@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-22
+
+- Rewrite the PostgreSQL extensions guide for the current runner: trusted and superuser-only extensions, permission errors and a tested proof script.
+
 ## 2026-12-18
 
 - Redirect the earlier site's /docs/, docs pages and /changelog to their current equivalents instead of returning 404.
