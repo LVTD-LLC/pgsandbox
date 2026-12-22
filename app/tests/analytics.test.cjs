@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../assets/analytics.js'), 'utf8');
 
-function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = true) {
+function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = true, production = false) {
     const calls = [];
     let script;
     let options;
@@ -22,10 +22,10 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
         capture(event) { calls.push(['capture', event]); },
     };
     const context = {
-        window: sdkAvailable ? { posthog } : {},
+        window: { location: { hostname: 'pgsandbox.dev' }, posthog: sdkAvailable ? posthog : undefined },
         document: {
             currentScript: { dataset: {
-                projectToken: 'phc_test', apiHost: 'https://eu.i.posthog.com',
+                projectToken: 'phc_test', apiHost: production ? 'https://us.i.posthog.com' : 'https://eu.i.posthog.com',
                 sdkUrl: 'https://eu-assets.i.posthog.com/static/array.js', userId,
                 webAnalytics: String(webAnalytics),
             } },
@@ -35,7 +35,7 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
     };
     vm.runInNewContext(source, context);
     assert.equal(script.async, true);
-    assert.equal(script.src, 'https://eu-assets.i.posthog.com/static/array.js');
+    assert.equal(script.src, production ? 'https://e.pgsandbox.dev/static/array.js' : 'https://eu-assets.i.posthog.com/static/array.js');
     assert.deepEqual(calls, [], 'loading the SDK must not block on tracking');
     script.onload();
     return { calls, options };
@@ -99,4 +99,10 @@ test('URL properties exclude query strings and fragments, including nested initi
     assert.equal(clean.properties.$current_url, 'https://pgsandbox.dev/docs');
     assert.equal(clean.properties.$referrer, 'https://example.org/');
     assert.equal(clean.properties.$set_once.$initial_current_url, 'https://pgsandbox.dev/');
+});
+
+test('US browser SDK and events use the first-party proxy', () => {
+    const { options } = load('', undefined, true, true, true);
+    assert.equal(options.api_host, 'https://e.pgsandbox.dev');
+    assert.equal(options.ui_host, 'https://us.posthog.com');
 });
