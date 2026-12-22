@@ -39,7 +39,7 @@ This is where most teams start: one Postgres instance on a laptop or a shared se
 
 Many test frameworks wrap each test in a transaction and roll it back at the end. Ecto's SQL Sandbox is a well-documented example: explicit checkout wraps a connection in a transaction and controls which processes can use it, so concurrent tests do not see each other's writes (https://hexdocs.pm/ecto_sql/Ecto.Adapters.SQL.Sandbox.html).
 
-This is fast and needs no extra infrastructure. The limit is the boundary itself. Code that calls `COMMIT`, uses a second connection, runs a subprocess like `psql`, or depends on transaction isolation and locking behaviour cannot be tested honestly inside one rolled-back transaction. Our posts on [savepoints and partial rollbacks](/blog/test-postgres-savepoints-partial-rollbacks/) and [transaction isolation levels](/blog/test-postgres-transaction-isolation-levels/) show the kinds of tests that need real commits.
+This is fast and needs no extra infrastructure. The limit is the boundary itself. Code that calls `COMMIT`, uses a second connection, runs a subprocess like `psql`, or depends on transaction isolation and locking behaviour cannot be tested honestly inside one rolled-back transaction. Our posts on [savepoints and partial rollbacks](/blog/test-postgres-savepoints-partial-rollbacks/) and [transaction isolation levels](/blog/test-postgres-transaction-isolation-levels/) show the kinds of tests that need real commits. For tests that do commit, we [timed four ways to reset the database](/blog/reset-postgres-database-between-tests).
 
 ### Testcontainers and Docker
 

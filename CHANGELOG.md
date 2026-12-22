@@ -2,6 +2,7 @@
 
 ## 2026-12-22
 
+- Publish a guide to resetting a Postgres database between tests, with measured timings, a leftover-state check and a tested reset function.
 - Rewrite the PostgreSQL extensions guide for the current runner: trusted and superuser-only extensions, permission errors and a tested proof script.
 
 ## 2026-12-18

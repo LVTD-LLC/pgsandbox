@@ -132,7 +132,7 @@ Run it with `python -m pytest --ds=settings_sandbox` so the settings module is i
 
 ## Run pytest shards on separate databases
 
-To parallelize a suite, split it into shards that don't overlap and give each shard **its own copy of the same template**. All shards start from the same state, and none of them can see another shard's writes. Creating a copy does not replay migrations, so adding a shard means one more copy, not one more migration run.
+To parallelize a suite, split it into shards that don't overlap and give each shard **its own copy of the same template**. All shards start from the same state, and none of them can see another shard's writes. Creating a copy does not replay migrations, so adding a shard means one more copy, not one more migration run. For the tests inside one shard, see [how to reset the database between tests](/blog/reset-postgres-database-between-tests).
 
 This script creates one copy per shard, runs the shards in parallel and deletes every copy on exit:
 
