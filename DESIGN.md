@@ -131,12 +131,19 @@ place when it is needed in a second spot.
 
 ## Brand assets
 
+The mark is a database inside a countdown ring that has started to run down:
+every database here deletes itself. All assets are generated from one mark and
+one palette by `app/og-image/build.cjs`; change the script and rerun it rather
+than editing an output. Keep clear space equal to the thickness of the ring,
+and never close the ring.
+
 | File | Where it appears |
 | --- | --- |
 | `app/assets/logo.svg` | Inline beside the product name. Square. `currentColor` follows the accent in both themes. |
 | `app/assets/favicon.svg` | The browser tab and the top of the README |
-| `app/assets/og-image.png` | The default link-preview image, 1200 × 630. Source: `app/og-image/build.cjs` |
-| `app/assets/kit/` | Downloadable logos, icons and social images, listed on `/media-kit` |
+| `app/assets/og-image.png` | The default link-preview image, 1200 × 630 |
+| `app/assets/kit/` | Downloadable logos, icons and social images, listed on `/media-kit`; `card-mark.png` is the corner mark on generated per-page cards |
+| `app/og-image/fonts/` | The full typefaces the generator outlines text with (the site serves the subsets in `app/assets/fonts/`) |
 
 ## Avoid
 

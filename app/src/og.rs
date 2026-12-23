@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// Card colors as `0xRRGGBB`; match them to your brand.
-pub const THEME: Theme = Theme { background: 0x072932, text: 0xedfff9, muted: 0xb4d5d1, accent: 0x5af2c2 };
+pub const THEME: Theme = Theme { background: 0x0c1512, text: 0xe9f2ed, muted: 0x8fa198, accent: 0x5af2c2 };
 
 /// One page's card, keyed by the page path.
 struct Image {

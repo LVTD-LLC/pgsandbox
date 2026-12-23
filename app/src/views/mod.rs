@@ -33,7 +33,7 @@ pub const HOME_TITLE: &str = "Temporary Postgres for coding agents and CI";
 /// Search and link-preview summary for pages that do not pass their own description.
 pub const SITE_DESCRIPTION: &str = "PGSandbox gives each test run or coding agent its own temporary PostgreSQL database, built from your template and deleted within three hours.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
-pub const OG_IMAGE_ALT: &str = "PGSandbox: Fresh Postgres for every test. A mint elephant with a database for an ear.";
+pub const OG_IMAGE_ALT: &str = "PGSandbox: Give every agent run its own Postgres. A database inside a countdown ring, with a lifetime bar running down.";
 
 /// `08 Oct 2026`, for account and key listings.
 pub fn short_date(t: time::OffsetDateTime) -> String {
