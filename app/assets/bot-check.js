@@ -14,8 +14,9 @@
     loading = true;
     var script = document.createElement("script");
     script.src = window.__pgBotCheckApi + "?render=explicit";
-    script.async = true;
-    script.onload = function () { window.turnstile.ready(function () { queue.forEach(draw); queue = []; }); };
+    // Cloudflare's ready() refuses scripts added this way; by onload the API exists.
+    script.onload = function () { queue.forEach(draw); queue = []; };
+    script.onerror = function () { loading = false; queue.forEach(function (el) { delete el.dataset.shown; }); queue = []; };
     document.head.appendChild(script);
   }
   window.__pgBotCheckApi = document.currentScript.dataset.api;
