@@ -4,7 +4,7 @@
 # deploys to prod-1 with Kamal (config/deploy.yml) over SSH. To redeploy main
 # manually, run the CI workflow; checks must pass first.
 #
-# Repository secrets:
+# Secrets from the main-only production environment:
 #   KAMAL_SSH_PRIVATE_KEY   deploy key authorized for deploy@prod-1
 #   TS_OAUTH_CLIENT_ID      Tailscale OAuth client (Auth Keys: write, tag:ci)
 #   TS_OAUTH_SECRET         (copies live in Infisical: Openclaw/prod/services/tailscale)
@@ -18,29 +18,6 @@ name: Deploy production
 
 on:
   workflow_call:
-    secrets:
-      KAMAL_SSH_PRIVATE_KEY:
-        required: true
-      TS_OAUTH_CLIENT_ID:
-        required: true
-      TS_OAUTH_SECRET:
-        required: true
-      DATABASE_URL:
-        required: true
-      POSTGRES_PASSWORD:
-        required: true
-      EMAIL_VERIFICATION_KEY:
-        required: true
-      TURNSTILE_SITE_KEY:
-        required: true
-      TURNSTILE_SECRET_KEY:
-        required: true
-      SENTRY_DSN:
-        required: true
-      POSTHOG_PROJECT_TOKEN:
-        required: true
-      MAILGUN_SENDING_KEY:
-        required: true
 
 concurrency:
   group: production-deploy
@@ -51,6 +28,7 @@ permissions:
 
 jobs:
   deploy:
+    environment: production
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45

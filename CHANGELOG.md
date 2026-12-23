@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+- Combine the runner, hosted CLI, worker and web application. Require PostgreSQL 16–18 runner checks before deployment.
+
 - Rewrite the database migration testing guide for the current runner: eight migrations tested on empty and populated tables, a tested check script, locks and the Prisma shadow database.
 - Correct the template database guide: copying a template needs no open connections under either copy strategy.
 

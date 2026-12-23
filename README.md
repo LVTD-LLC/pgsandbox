@@ -4,7 +4,14 @@
 
 # PGSandbox
 
-A fast, server-rendered SaaS built in Rust.
+Build a PostgreSQL template once, then give each test or agent a fresh database.
+
+[Local runner and hosted CLI](RUNNER.md) · [Hosted service](https://pgsandbox.dev) · [Guides](app/content/blog)
+
+This repository contains the command-line tools at the root, the Rust control
+plane in `app/` and `crates/`, and the isolated database service in `worker/`.
+Run untrusted database workloads on separate infrastructure, not on the web host.
+The setup below is for the web application.
 
 ![Rust](https://img.shields.io/badge/Rust-stable-b7410e?style=flat-square&logo=rust&logoColor=white)
 ![Axum](https://img.shields.io/badge/Axum-HTTP-1c1917?style=flat-square)

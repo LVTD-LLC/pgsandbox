@@ -16,11 +16,25 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        version: [16, 17, 18]
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src postgres:${{ matrix.version }}-bookworm bash -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends python3 python3-aiohttp openssh-server
+            PGSANDBOX_API_KEY=fixture python3 tests/cloud.py
+            bash tests/remote
+            exec gosu postgres env PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin bash tests/smoke'
+
   deploy:
-    needs: checks
+    needs: [checks, smoke]
     if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     uses: ./.github/workflows/deploy.yml
     permissions:
       contents: read
       packages: write
-    secrets: inherit

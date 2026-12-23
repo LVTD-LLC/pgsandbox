@@ -1,0 +1,23 @@
+#!/bin/bash
+# Runs inside a disposable postgres CI container as root, listening only on loopback.
+test "$(id -u)" = 0 && test -f /.dockerenv || exit 1
+set -euo pipefail
+mkdir -p /run/sshd
+chmod 700 ~postgres
+dir=$(mktemp -d)
+trap 'kill "$(cat "$dir/pid")" 2>/dev/null || true; if test -f "$dir/log"; then tail "$dir/log"; fi' EXIT
+ssh-keygen -q -N '' -t ed25519 -f "$dir/key"
+install -d -o postgres -m 700 ~postgres/.ssh ~postgres/bin
+install -o postgres -m 600 "$dir/key.pub" ~postgres/.ssh/authorized_keys
+install -o postgres -m 600 "$dir/key" ~postgres/.ssh/id_ed25519
+install -m 755 ./pgsandbox ~postgres/bin/pgsandbox
+awk '{print "127.0.0.1",$1,$2}' /etc/ssh/ssh_host_ed25519_key.pub > ~postgres/.ssh/known_hosts
+/usr/sbin/sshd -E "$dir/log" -o ListenAddress=127.0.0.1 -o PasswordAuthentication=no -o PidFile="$dir/pid"
+echo 'CREATE TABLE orders(id integer); INSERT INTO orders VALUES(42);' | gosu postgres tee ~postgres/seed.sql >/dev/null
+run(){ gosu postgres env HOME="$(getent passwd postgres | cut -d: -f6)" "$@"; }
+run ./pgsandbox build orders ~postgres/seed.sql --bindir "/usr/lib/postgresql/$PG_MAJOR/bin"
+test "$(run ./pg-run 127.0.0.1 orders bash -c 'psql "$DATABASE_URL" -XAtc "select * from orders"')" = 42
+rc=0
+run ./pg-run 127.0.0.1 orders bash -c 'exit 37' || rc=$?
+test "$rc" = 37
+test -z "$(ls -A ~postgres/.pgsandbox/runs)"

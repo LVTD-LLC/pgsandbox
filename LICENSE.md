@@ -1,7 +1,6 @@
-# License
+# PGSandbox license
 
-This code was generated for the ShipRust customer who created the
-"PGSandbox" project. It is licensed to that customer under the ShipRust
-license (https://shiprust.com/license) and may be used to build and
-operate their own products. It may not be redistributed, resold or
-published as a template or starter.
+LVTD LLC publishes this PGSandbox application, including its generated
+components, under the [MIT License](LICENSE). This project-specific grant
+does not change the license of ShipRust itself or other generated projects.
+Third-party dependencies and assets retain their respective licenses.

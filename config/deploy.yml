@@ -8,7 +8,7 @@
 # 80/443 to kamal-proxy (routing by host name, automatic TLS). SSH is reachable
 # only over Tailscale: CI joins the tailnet as tag:ci, which may reach prod-1:22.
 service: pgsandbox-cloud
-image: lvtd-llc/pgsandbox-cloud
+image: lvtd-llc/pgsandbox
 
 servers:
   web:
