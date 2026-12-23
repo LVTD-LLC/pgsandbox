@@ -4,7 +4,8 @@ use maud::{Markup, html};
 #[cfg(feature = "auth")]
 use time::macros::format_description;
 
-pub fn home() -> Markup {
+/// `sign_up` is where the secondary action leads: the waitlist while sign-up is by invitation.
+pub fn home(sign_up: (&str, &str)) -> Markup {
     html! {
         section class="hero screen" {
             h1 { "A fresh Postgres" br; span class="screen-title-soft" { "for every test run." } }
@@ -12,7 +13,7 @@ pub fn home() -> Markup {
             div class="cta" {
                 a class="btn btn-primary btn-lg" href="https://github.com/LVTD-LLC/pgsandbox" { "Run it locally" }
                 @if cfg!(feature = "auth") {
-                    a class="btn btn-lg" href="/sign-up" { "Create an account" }
+                    a class="btn btn-lg" href=(sign_up.0) { (sign_up.1) }
                 } @else {
                     (contact_button())
                 }
@@ -74,6 +75,19 @@ pub fn auth(
     providers: &[(&str, &str)],
     turnstile: Option<&str>,
 ) -> Markup {
+    auth_invited(kind, email, error, providers, turnstile, false)
+}
+
+/// [`auth`] for an invited sign-up: the email is the invited address and cannot be changed.
+#[cfg(feature = "auth")]
+pub fn auth_invited(
+    kind: AuthKind,
+    email: &str,
+    error: Option<&str>,
+    providers: &[(&str, &str)],
+    turnstile: Option<&str>,
+    invited: bool,
+) -> Markup {
     let continue_with = format!(
         "Sign up with your email, or continue with {}.",
         providers.iter().map(|(_, name)| *name).collect::<Vec<_>>().join(" or ")
@@ -102,7 +116,8 @@ pub fn auth(
                 @if let Some(e) = error { p class="alert" role="alert" { (e) } }
                 form class="form auth-form" method="post" action=(action) {
                     label { "Email"
-                        input type="email" name="email" value=(email) required autocomplete=(email_autocomplete) autofocus placeholder="you@example.com";
+                        input type="email" name="email" value=(email) required autocomplete=(email_autocomplete) autofocus[!invited] readonly[invited] placeholder="you@example.com";
+                        @if invited { span class="hint" { "Your invitation is for this address." } }
                     }
                     label { "Password"
                         input type="password" name="password" required minlength="8" autocomplete=(autocomplete);
@@ -230,7 +245,7 @@ mod tests {
     fn homepage_content_and_headings_are_readable_without_javascript() {
         // This fragment is the homepage's main content, rendered without scripts.
         // Inspect Maud's generated tags and text without adding a parser dependency.
-        let html = home().into_string();
+        let html = home(("/sign-up", "Create an account")).into_string();
         let mut previous = 0;
         let mut h1_count = 0;
         for element in html.split('<').skip(1) {

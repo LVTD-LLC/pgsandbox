@@ -157,6 +157,23 @@ on behalf of a signed-in user, so each of those features turns `auth` on. The au
 migrations and their tables stay in every build, so adding accounts later is a
 one-word change to the default features.
 
+
+### Waitlist and invitations
+
+Sign-up is by invitation unless `SIGNUP_MODE=open`. Visitors without an
+invitation are sent from `/sign-up` to `/waitlist`, which stores their email
+and an optional note about what they want to use the product for. Each new
+entry queues two jobs: an email to `WAITLIST_NOTIFY_EMAIL` with the applicant
+as Reply-To, and a post to `APPRISE_NOTIFY_URL`. Either can be left blank.
+Nothing is emailed to the applicant until an admin invites them.
+
+Admins see the list on `/admin` and send an invitation with one button. The
+email links to `/sign-up?invite=…`; the app swaps that token for a cookie
+straight away so it does not stay in the address bar, then shows the usual
+sign-up form with the invited address fixed. Only a hash of the token is
+stored. Inviting again replaces the earlier link, and an invitation stops
+working once its account exists.
+
 ## Passkeys
 
 Signed-in users add a passkey in account settings after confirming their

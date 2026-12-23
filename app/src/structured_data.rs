@@ -52,6 +52,7 @@ pub fn build(state: &AppState) -> HashMap<String, Markup> {
         let kind = match path {
             "/about" => "AboutPage",
             "/contact" => "ContactPage",
+            "/waitlist" => "WebPage",
             _ => "CollectionPage",
         };
         add(path, kind, title, description, json!({"mainEntity": organization}));

@@ -19,6 +19,8 @@ pub mod pages;
 pub mod settings;
 #[cfg(feature = "auth")]
 pub mod two_factor;
+#[cfg(feature = "auth")]
+pub mod waitlist;
 
 use crate::AppState;
 use app_auth::User;
@@ -243,7 +245,11 @@ fn account_actions(state: &AppState, page: &Page<'_>) -> Markup {
             }
             None => {
                 a class="btn" href="/sign-in" { "Sign in" }
-                a class="btn btn-primary" href="/sign-up" { "Get started" }
+                @if state.waitlist.invite_only {
+                    a class="btn btn-primary" href=(crate::waitlist::PATH) { "Join the waitlist" }
+                } @else {
+                    a class="btn btn-primary" href="/sign-up" { "Get started" }
+                }
             }
         }
     }

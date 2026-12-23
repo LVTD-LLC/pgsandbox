@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT email, use_case FROM waitlist_entries",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "use_case",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "use_case"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f8dec9c09f53fac2f8fd1c1c6a4cff591ff441ed524f219426ad12f5acfbcc31"
+}

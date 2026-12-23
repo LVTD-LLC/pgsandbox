@@ -79,6 +79,8 @@ pub fn router(state: SharedState) -> Router {
         .fallback(not_found);
     #[cfg(feature = "auth")]
     let router = router
+        .route(crate::waitlist::PATH, public_page(&state, crate::waitlist::page).post(crate::waitlist::submit))
+        .route("/admin/waitlist/{id}/invite", post(crate::waitlist::send_invite))
         .route("/sign-up", get(sign_up_page).post(sign_up))
         .route("/verify-email", get(verify_email_page).post(verify_email))
         .route("/verify-email/resend", post(resend_verification))
@@ -214,7 +216,15 @@ fn public_page(
 // ---------------------------------------------------------------------------
 
 fn home(state: &SharedState, user: Option<&User>) -> Markup {
-    let page = Page { title: views::HOME_TITLE, path: "/", user, body: views::pages::home() };
+    #[cfg(feature = "auth")]
+    let sign_up = if state.waitlist.invite_only {
+        (crate::waitlist::PATH, "Join the waitlist")
+    } else {
+        ("/sign-up", "Create an account")
+    };
+    #[cfg(not(feature = "auth"))]
+    let sign_up = ("", "");
+    let page = Page { title: views::HOME_TITLE, path: "/", user, body: views::pages::home(sign_up) };
     views::layout(state, page)
 }
 
@@ -355,6 +365,18 @@ fn bot_check_failed(state: &SharedState, kind: views::pages::AuthKind, email: &s
 
 #[cfg(feature = "auth")]
 pub(crate) fn auth_page(state: &SharedState, kind: views::pages::AuthKind, email: &str, error: Option<&str>) -> Markup {
+    invited_auth_page(state, kind, email, error, false)
+}
+
+/// [`auth_page`] for an invited sign-up, where the email is fixed.
+#[cfg(feature = "auth")]
+fn invited_auth_page(
+    state: &SharedState,
+    kind: views::pages::AuthKind,
+    email: &str,
+    error: Option<&str>,
+    invited: bool,
+) -> Markup {
     let (title, path) = match kind {
         views::pages::AuthKind::SignUp => ("Create your account", "/sign-up"),
         views::pages::AuthKind::SignIn => ("Sign in", "/sign-in"),
@@ -365,7 +387,7 @@ pub(crate) fn auth_page(state: &SharedState, kind: views::pages::AuthKind, email
     let providers: Vec<(&str, &str)> = Vec::new();
     let turnstile = state.turnstile.as_ref().map(crate::turnstile::Client::site_key);
     let body = maud::html! {
-        (views::pages::auth(kind, email, error, &providers, turnstile))
+        (views::pages::auth_invited(kind, email, error, &providers, turnstile, invited))
         @if kind == views::pages::AuthKind::SignIn { script defer src=(state.asset_url("passkeys.js")) {} }
         @if turnstile.is_some() { script async defer src=(crate::turnstile::SCRIPT) {} }
     };
@@ -373,11 +395,44 @@ pub(crate) fn auth_page(state: &SharedState, kind: views::pages::AuthKind, email
 }
 
 #[cfg(feature = "auth")]
-async fn sign_up_page(State(state): State<SharedState>, MaybeUser(user): MaybeUser) -> Response {
+#[derive(Deserialize)]
+struct SignUpQuery {
+    #[serde(default)]
+    invite: String,
+}
+
+/// With sign-up by invitation, only a current invitation shows the form;
+/// everyone else is sent to the waitlist. The emailed link is exchanged for a
+/// cookie at once, so the token never stays in an address that analytics,
+/// referrers or browser history could record.
+#[cfg(feature = "auth")]
+async fn sign_up_page(
+    State(state): State<SharedState>,
+    MaybeUser(user): MaybeUser,
+    Query(query): Query<SignUpQuery>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
     if user.is_some() {
-        return Redirect::to("/dashboard").into_response();
+        return Ok(Redirect::to("/dashboard").into_response());
     }
-    html(StatusCode::OK, auth_page(&state, views::pages::AuthKind::SignUp, "", None))
+    if !state.waitlist.invite_only {
+        return Ok(html(StatusCode::OK, auth_page(&state, views::pages::AuthKind::SignUp, "", None)));
+    }
+    if !query.invite.is_empty() {
+        if crate::waitlist::invited_email(&state.pool, &query.invite).await?.is_none() {
+            return Ok(Redirect::to(crate::waitlist::PATH).into_response());
+        }
+        let cookie = crate::waitlist::invite_cookie(&query.invite, state.cfg.secure_cookies());
+        return Ok(([(header::SET_COOKIE, cookie)], Redirect::to("/sign-up")).into_response());
+    }
+    let invite = crate::waitlist::invite_from(&headers).unwrap_or_default();
+    let Some(email) = crate::waitlist::invited_email(&state.pool, invite).await? else {
+        return Ok(Redirect::to(crate::waitlist::PATH).into_response());
+    };
+    let mut response =
+        html(StatusCode::OK, invited_auth_page(&state, views::pages::AuthKind::SignUp, &email, None, true));
+    response.headers_mut().insert("x-robots-tag", axum::http::HeaderValue::from_static("noindex, nofollow"));
+    Ok(response)
 }
 
 #[cfg(feature = "auth")]
@@ -401,10 +456,29 @@ async fn sign_in_page(
 }
 
 #[cfg(feature = "auth")]
-async fn sign_up(State(state): State<SharedState>, Form(form): Form<Credentials>) -> Result<Response, AppError> {
+async fn sign_up(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Form(mut form): Form<Credentials>,
+) -> Result<Response, AppError> {
+    // By invitation, the account is for the invited address whatever the form says.
+    let invited = state.waitlist.invite_only;
+    if invited {
+        let invite = crate::waitlist::invite_from(&headers).unwrap_or_default();
+        let Some(email) = crate::waitlist::invited_email(&state.pool, invite).await? else {
+            return Ok(Redirect::to(crate::waitlist::PATH).into_response());
+        };
+        form.email = email;
+    }
+    let auth_page = |state: &SharedState, kind, email: &str, error: Option<&str>| {
+        invited_auth_page(state, kind, email, error, invited)
+    };
     // Before anything that could send email: every verification message costs money.
     if !passes_bot_check(&state, &form).await {
-        return Ok(bot_check_failed(&state, views::pages::AuthKind::SignUp, &form.email));
+        return Ok(html(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            auth_page(&state, views::pages::AuthKind::SignUp, &form.email, Some(BOT_CHECK_FAILED)),
+        ));
     }
     let Some(client) = &state.email else {
         return Ok(html(

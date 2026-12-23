@@ -134,23 +134,39 @@ impl Client {
     /// errors carry the HTTP status only, so background jobs can retry them
     /// safely. The console transport logs the whole message on purpose.
     pub async fn send_message(&self, to: &str, subject: &str, text: &str) -> anyhow::Result<()> {
+        self.send_message_with_reply_to(to, subject, text, None).await
+    }
+    /// [`Self::send_message`] with a Reply-To, so an answer reaches a person
+    /// instead of the sending address.
+    pub async fn send_message_with_reply_to(
+        &self,
+        to: &str,
+        subject: &str,
+        text: &str,
+        reply_to: Option<&str>,
+    ) -> anyhow::Result<()> {
         let Transport::Mailgun { http, endpoint, api_key, from } = &self.transport else {
-            tracing::warn!("Console email (not sent)\nTo: {to}\nSubject: {subject}\n\n{text}");
+            let reply_to = reply_to.map(|address| format!("\nReply-To: {address}")).unwrap_or_default();
+            tracing::warn!("Console email (not sent)\nTo: {to}{reply_to}\nSubject: {subject}\n\n{text}");
             return Ok(());
         };
+        let mut fields = vec![
+            ("from", from.as_str()),
+            ("to", to),
+            ("subject", subject),
+            ("text", text),
+            ("o:tracking", "no"),
+            ("o:tracking-clicks", "no"),
+            ("o:tracking-opens", "no"),
+        ];
+        if let Some(reply_to) = reply_to {
+            fields.push(("h:Reply-To", reply_to));
+        }
         // Do not log request/response bodies, recipient, codes or reqwest errors (URLs).
         let response = http
             .post(endpoint)
             .basic_auth("api", Some(api_key))
-            .form(&[
-                ("from", from.as_str()),
-                ("to", to),
-                ("subject", subject),
-                ("text", text),
-                ("o:tracking", "no"),
-                ("o:tracking-clicks", "no"),
-                ("o:tracking-opens", "no"),
-            ])
+            .form(&fields)
             .send()
             .await
             .map_err(|_| anyhow::anyhow!("mail delivery transport failed"))?;

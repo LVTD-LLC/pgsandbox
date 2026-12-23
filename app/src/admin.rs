@@ -45,7 +45,12 @@ pub async fn set_admin(pool: &PgPool, email: &str, enabled: bool) -> anyhow::Res
 #[derive(Default, Deserialize)]
 pub struct Pagination {
     before: Option<Uuid>,
+    /// `sent` or `failed`, set by the redirect after an invitation is issued.
+    invite: Option<String>,
 }
+
+/// Entries shown on the admin page; older ones stay in the table.
+pub const WAITLIST_SIZE: i64 = 200;
 
 pub async fn page(
     State(state): State<SharedState>,
@@ -65,7 +70,13 @@ pub async fn page(
     let has_more = accounts.len() > PAGE_SIZE;
     accounts.truncate(PAGE_SIZE);
     let next = has_more.then(|| accounts.last().expect("full page").id);
-    let body = views::admin::page(&accounts, next, pagination.before.is_some());
+    let waitlist = crate::waitlist::list(&state.pool, WAITLIST_SIZE).await?;
+    let notice = match pagination.invite.as_deref() {
+        Some("sent") => Some("Invitation sent."),
+        Some("failed") => Some("The invitation was created but its email was not accepted. Invite again to resend."),
+        _ => None,
+    };
+    let body = views::admin::page(&accounts, next, pagination.before.is_some(), &waitlist, notice);
     let mut response =
         html(StatusCode::OK, views::layout(&state, Page { title: "Admin", path: "/admin", user: Some(&user), body }));
     response.headers_mut().insert("x-robots-tag", "noindex, nofollow".parse().unwrap());

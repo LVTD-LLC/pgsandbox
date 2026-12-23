@@ -39,6 +39,8 @@ env:
     SITE_URL: https://pgsandbox.dev
     MAIL_FROM: PGSandbox <verify@mg.pgsandbox.dev>
     MAILGUN_DOMAIN: mg.pgsandbox.dev
+    SIGNUP_MODE: invite
+    WAITLIST_NOTIFY_EMAIL: rasul@pgsandbox.dev
     POSTHOG_HOST: https://us.i.posthog.com
     SENTRY_ENVIRONMENT: production
     SENTRY_TRACES_SAMPLE_RATE: "0.1"
@@ -52,6 +54,7 @@ env:
     - PGBOX_TOKEN
     - TURNSTILE_SITE_KEY
     - TURNSTILE_SECRET_KEY
+    - APPRISE_NOTIFY_URL
 
 builder:
   arch: amd64

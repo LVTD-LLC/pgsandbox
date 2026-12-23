@@ -461,7 +461,8 @@ async fn assets_are_immutable(pool: PgPool) {
 async fn embedded_migrator_is_this_projects_schema(pool: PgPool) {
     app::MIGRATOR.run(&pool).await.unwrap();
     let latest = app::MIGRATOR.iter().map(|m| m.version).max();
-    assert_eq!(latest, Some(18), "expected migrations 0001..0018");
+    assert_eq!(latest, Some(19), "expected migrations 0001..0019");
+    sqlx::query("SELECT email, use_case, invite_hash FROM waitlist_entries LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id FROM sessions LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT id, redirect_uris FROM oauth_clients LIMIT 0").execute(&pool).await.unwrap();
     sqlx::query("SELECT code_hash, code_challenge FROM oauth_codes LIMIT 0").execute(&pool).await.unwrap();
@@ -2623,8 +2624,11 @@ async fn marketing_pages_negotiate_markdown(pool: PgPool) {
         assert_eq!(headers[header::CONTENT_TYPE], "text/markdown; charset=utf-8");
         assert_eq!(headers[header::VARY], "Accept");
         assert!(body.is_empty(), "{path}");
+        // The waitlist is the one public page that is also a form.
         let (status, _, _) = send(&router, form(&path, "", None)).await;
-        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{path}");
+        let expected =
+            if path == "/waitlist" { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::METHOD_NOT_ALLOWED };
+        assert_eq!(status, expected, "{path}");
     }
     let (_, _, body) =
         send(&router, Request::get("/").header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap()).await;

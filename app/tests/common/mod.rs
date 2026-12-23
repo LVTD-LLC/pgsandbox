@@ -17,6 +17,7 @@ use tower::ServiceExt;
 struct Inbox {
     codes: HashMap<String, String>,
     mails: Vec<(String, String, String)>,
+    reply_to: HashMap<String, String>,
     fail_next: bool,
 }
 #[derive(Clone, Default)]
@@ -55,6 +56,9 @@ pub fn mail_double() -> (String, Mailbox) {
                             {
                                 inbox.codes.insert(mail.to.clone(), code.to_string());
                             }
+                            if let Some(reply_to) = mail.reply_to {
+                                inbox.reply_to.insert(mail.to.clone(), reply_to);
+                            }
                             inbox.mails.push((mail.to, mail.subject, mail.text));
                             (StatusCode::OK, "{\"id\":\"test\",\"message\":\"Queued\"}")
                         },
@@ -72,6 +76,8 @@ struct Mail {
     to: String,
     subject: String,
     text: String,
+    #[serde(rename = "h:Reply-To")]
+    reply_to: Option<String>,
 }
 #[cfg(feature = "auth")]
 pub fn mail_app((mut state, router): (app::SharedState, Router)) -> (app::SharedState, Router) {
@@ -107,6 +113,10 @@ pub async fn mails(app: &Router, to: &str) -> Vec<(String, String)> {
         .filter(|(t, _, _)| t == to)
         .map(|(_, s, b)| (s.clone(), b.clone()))
         .collect()
+}
+/// The Reply-To of the last message delivered to `to`, if it carried one.
+pub async fn reply_to(app: &Router, to: &str) -> Option<String> {
+    mailbox(app).await.0.lock().unwrap().reply_to.get(to).cloned()
 }
 pub async fn fail_next_mail(app: &Router) {
     mailbox(app).await.0.lock().unwrap().fail_next = true;

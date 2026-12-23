@@ -11,20 +11,27 @@ use maud::{Markup, html};
 pub const FOUNDER: &str = "Rasul Kireev";
 /// Where the business is based, e.g. "Austin, Texas, USA".
 pub const LOCATION: &str = "the United States";
-/// Public company pages, listed in the sitemap and IndexNow.
-pub const PAGES: &[(&str, &str, &str)] = &[
-    (
-        "/about",
-        "About",
-        "Learn who builds and runs this service, why it exists, who it is for and how we treat our customers.",
-    ),
-    (
-        "/contact",
-        "Contact",
-        "Contact us by email for questions, account help, billing, privacy requests, security reports and partnerships.",
-    ),
-    ("/media-kit", "Media kit", "Download PGSandbox logos, icons, covers and social graphics in SVG and PNG."),
-];
+const ABOUT: (&str, &str, &str) = (
+    "/about",
+    "About",
+    "Learn who builds and runs this service, why it exists, who it is for and how we treat our customers.",
+);
+const CONTACT: (&str, &str, &str) = (
+    "/contact",
+    "Contact",
+    "Contact us by email for questions, account help, billing, privacy requests, security reports and partnerships.",
+);
+const MEDIA_KIT: (&str, &str, &str) =
+    ("/media-kit", "Media kit", "Download PGSandbox logos, icons, covers and social graphics in SVG and PNG.");
+/// Public company pages, listed in the sitemap and IndexNow. The waitlist needs accounts.
+#[cfg(feature = "auth")]
+pub const PAGES: &[(&str, &str, &str)] =
+    &[ABOUT, CONTACT, MEDIA_KIT, (crate::waitlist::PATH, super::waitlist::TITLE, super::waitlist::DESCRIPTION)];
+#[cfg(feature = "auth")]
+pub const PATHS: [&str; 4] = [PAGES[0].0, PAGES[1].0, PAGES[2].0, PAGES[3].0];
+#[cfg(not(feature = "auth"))]
+pub const PAGES: &[(&str, &str, &str)] = &[ABOUT, CONTACT, MEDIA_KIT];
+#[cfg(not(feature = "auth"))]
 pub const PATHS: [&str; 3] = [PAGES[0].0, PAGES[1].0, PAGES[2].0];
 
 fn email_link() -> Markup {
