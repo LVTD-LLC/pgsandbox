@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Bind the main deploy job directly to the production environment and check credentials before building.
 - Combine the runner, hosted CLI, worker and web application. Require PostgreSQL 16–18 runner checks before deployment.
 
 - Rewrite the database migration testing guide for the current runner: eight migrations tested on empty and populated tables, a tested check script, locks and the Prisma shadow database.
