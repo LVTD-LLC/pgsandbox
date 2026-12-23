@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Fix the waitlist bot check not appearing after typing: the widget is now drawn as soon as Cloudflare's script loads.
 - Support PostgreSQL 13, 14 and 15 alongside 16 to 18 in the hosted worker, the API, the MCP tools, the dashboard and the runner's CI checks. The worker now sets SCRAM password hashing explicitly, which PostgreSQL 13 needs.
 - Simplify the landing page: a plainer headline, six concrete situations where a throwaway database helps, pricing (7-day free trial, then $9.99 a month), and a note that the code is MIT licensed and can be self-hosted. Remove decorative labels and the statistics strip.
 - Show the Cloudflare check on the waitlist forms only after someone starts typing, and load its script only then.
