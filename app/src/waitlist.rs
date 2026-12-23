@@ -297,19 +297,21 @@ pub async fn submit(
     ))
 }
 
-/// `POST /admin/waitlist/{id}/invite`: issue a fresh invitation and email it.
-pub async fn send_invite(
-    State(state): State<SharedState>,
-    CurrentUser(user): CurrentUser,
-    Path(id): Path<Uuid>,
-) -> Result<Response, AppError> {
-    crate::admin::require_admin(&user)?;
-    let Some(mail) = &state.email else {
-        return Err(AppError::Status(StatusCode::SERVICE_UNAVAILABLE, "Email delivery is not configured.".into()));
-    };
-    let Some((email, token)) = invite(&state.pool, id).await? else {
-        return Err(AppError::Status(StatusCode::NOT_FOUND, "No such waitlist entry.".into()));
-    };
+/// What happened to an invitation; the web page, the API and MCP all report it.
+pub enum Invited {
+    /// The link was emailed to this address.
+    Sent(String),
+    /// The link exists but its email was not accepted; inviting again resends.
+    NotDelivered(String),
+    Missing,
+    /// No mail transport is configured.
+    Unavailable,
+}
+
+/// Issue a fresh invitation for the entry and email it. Callers check the admin role.
+pub async fn issue_invite(state: &SharedState, id: Uuid) -> anyhow::Result<Invited> {
+    let Some(mail) = &state.email else { return Ok(Invited::Unavailable) };
+    let Some((email, token)) = invite(&state.pool, id).await? else { return Ok(Invited::Missing) };
     let site = views::SITE_NAME;
     let text = format!(
         "Your {site} account is ready to create.\n\n{}\n\nThe link is for {email} and works until you have signed up. Reply to this email if anything is unclear.",
@@ -323,10 +325,28 @@ pub async fn send_invite(
             state.waitlist.notify_email.as_deref(),
         )
         .await;
-    let outcome = if sent.is_ok() { "sent" } else { "failed" };
     if sent.is_err() {
         tracing::warn!("Invitation email delivery was not accepted");
+        return Ok(Invited::NotDelivered(email));
     }
+    Ok(Invited::Sent(email))
+}
+
+/// `POST /admin/waitlist/{id}/invite`: issue a fresh invitation and email it.
+pub async fn send_invite(
+    State(state): State<SharedState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    crate::admin::require_admin(&user)?;
+    let outcome = match issue_invite(&state, id).await? {
+        Invited::Sent(_) => "sent",
+        Invited::NotDelivered(_) => "failed",
+        Invited::Missing => return Err(AppError::Status(StatusCode::NOT_FOUND, "No such waitlist entry.".into())),
+        Invited::Unavailable => {
+            return Err(AppError::Status(StatusCode::SERVICE_UNAVAILABLE, "Email delivery is not configured.".into()));
+        }
+    };
     Ok(Redirect::to(&format!("/admin?invite={outcome}#waitlist")).into_response())
 }
 

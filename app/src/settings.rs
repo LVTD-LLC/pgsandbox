@@ -277,6 +277,29 @@ impl From<sqlx::Error> for SettingsError {
     }
 }
 
+const NAME_RULE: &str = "Use a name of 100 characters or fewer, without control characters.";
+
+/// A profile name as stored, or the reason it is refused.
+fn valid_name(name: &str) -> Result<&str, &'static str> {
+    let name = name.trim();
+    if name.chars().count() > 100 || name.chars().any(char::is_control) {
+        return Err(NAME_RULE);
+    }
+    Ok(name)
+}
+
+/// Change only the profile name: what the API and MCP may do without the
+/// password that an email change needs. `Err` carries the message to show.
+#[cfg(feature = "api")]
+pub async fn rename(pool: &PgPool, id: Uuid, name: &str) -> Result<Result<(), &'static str>, sqlx::Error> {
+    let name = match valid_name(name) {
+        Ok(name) => name,
+        Err(message) => return Ok(Err(message)),
+    };
+    sqlx::query!("UPDATE users SET name = $2, updated_at = now() WHERE id = $1", id, name).execute(pool).await?;
+    Ok(Ok(()))
+}
+
 async fn update(
     pool: &PgPool,
     id: Uuid,
@@ -285,10 +308,7 @@ async fn update(
     supplied_password: String,
     token: Option<&str>,
 ) -> Result<(), SettingsError> {
-    let name = name.trim();
-    if name.chars().count() > 100 || name.chars().any(char::is_control) {
-        return Err(SettingsError::Validation("Use a name of 100 characters or fewer, without control characters."));
-    }
+    let name = valid_name(name).map_err(SettingsError::Validation)?;
     let email = users::normalize_email(email)
         .filter(|email| !email.chars().any(|c| c.is_whitespace() || c.is_control()) && email.matches('@').count() == 1)
         .ok_or(SettingsError::Validation("Enter a valid email address."))?;

@@ -38,6 +38,12 @@ Send JSON to POST /api/v1/sandboxes. Use an empty object for PostgreSQL 16, spec
 
 GET /api/v1/sandboxes and GET /api/v1/templates list your resources. DELETE /api/v1/sandboxes/{id} and DELETE /api/v1/templates/{name} remove them. Names start with a lowercase letter followed by lowercase letters, digits, underscores or hyphens, up to 48 characters.
 
+## Account endpoints
+
+PATCH /api/v1/me changes the display name. GET /api/v1/keys lists API keys by name and prefix and DELETE /api/v1/keys/{id} revokes one. GET /api/v1/apps lists applications connected through OAuth and DELETE /api/v1/apps/{id} disconnects one. Creating keys and changing the email address, password, passkeys or two-factor settings happen only in the browser.
+
+Admin accounts can read GET /api/v1/admin/waitlist and send an invitation with POST /api/v1/admin/waitlist/{id}/invite. Every endpoint has an [MCP tool](/docs/mcp) that returns the same document.
+
 ## Beta limits
 
 Three live databases and five stored templates per account. Requests must fit in 1 MiB. Supported extensions: pgcrypto, uuid-ossp, hstore, citext, pg_trgm and btree_gist. A cluster has 320 MiB of temporary storage including Postgres itself. Templates persist until deleted. Running databases are disposable and may be lost on maintenance. Retry HTTP 429 with backoff or free capacity. Use synthetic data only.

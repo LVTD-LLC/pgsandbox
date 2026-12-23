@@ -1,19 +1,19 @@
 //! The Model Context Protocol (MCP) server, mounted at `/mcp` when the
 //! `mcp` feature is enabled. It lets coding agents (Claude Code, Cursor and
-//! anything else speaking MCP's Streamable HTTP transport) call your product
+//! anything else speaking MCP's Streamable HTTP transport) run the product
 //! as tools.
 //!
 //! The protocol and transport live in `app_core::mcp`: stateless
 //! JSON-RPC over `POST`, version negotiation, error codes and the result
 //! helpers. This module only describes the tools. Requests authenticate
-//! with the same personal API key as the JSON API ([`ApiUser`]), so the
+//! with an OAuth access token or a personal API key ([`ApiUser`]), so the
 //! `mcp` feature depends on `api`; browser sessions are never accepted.
 //!
-//! One tool ships with every project, `get_account`, the MCP twin of
-//! `GET /api/v1/me`. Add your product's tools in [`tools`] (the schema the
-//! model sees) and [`call`] (what runs). Keep business logic in your own
-//! modules and call in from here, as the API handlers do; report failures
-//! the model can fix with [`tool_error`] so it can retry with better input.
+//! Every tool is the twin of a JSON API endpoint and calls the same function
+//! (`api::managed`, `api::account`, `api::admin`), so a tool and its endpoint
+//! return the same document. Add a tool in [`tools`] (the schema the model
+//! sees) and [`call`] (what runs); report failures the model can fix with
+//! [`tool_error`] so it can retry with better input.
 
 use crate::SharedState;
 use crate::api::{self, ApiError, ApiUser};
@@ -35,8 +35,12 @@ static SERVER: LazyLock<Server> = LazyLock::new(|| Server {
     title: crate::views::SITE_NAME,
     version: env!("CARGO_PKG_VERSION"),
     instructions: Cow::Owned(format!(
-        "{} exposes its product operations as MCP tools. Every tool runs as the account that owns the API key \
-         this connection uses. Call get_account first to see which account that is.",
+        "{} starts temporary PostgreSQL databases for tests and coding agents. Every tool runs as the account this \
+         connection signed in with; call get_account first to see which account that is. Typical flow: \
+         build_template once from schema and seed SQL, create_sandbox for each test run, delete_sandbox when the \
+         run ends (databases also delete themselves at expires_at). create_sandbox returns the database password \
+         exactly once: keep it out of logs and commits. Use synthetic data only, never production data. An account \
+         may run 3 databases and keep 5 templates at a time.",
         crate::views::SITE_NAME
     )),
 });
@@ -71,23 +75,200 @@ impl Tools for ProductTools<'_> {
     }
 }
 
+fn tool(name: &str, title: &str, description: &str, schema: Value, read_only: bool, destructive: bool) -> Value {
+    json!({
+        "name": name, "title": title, "description": description, "inputSchema": schema,
+        "annotations": {
+            "readOnlyHint": read_only, "destructiveHint": destructive,
+            "idempotentHint": read_only || destructive, "openWorldHint": false,
+        },
+    })
+}
+
+fn no_arguments() -> Value {
+    json!({ "type": "object", "properties": {}, "additionalProperties": false })
+}
+
+fn one_id(description: &str) -> Value {
+    json!({
+        "type": "object", "additionalProperties": false, "required": ["id"],
+        "properties": { "id": { "type": "string", "format": "uuid", "description": description } },
+    })
+}
+
+const EXTENSIONS: [&str; 6] = ["pgcrypto", "uuid-ossp", "hstore", "citext", "pg_trgm", "btree_gist"];
+const NAME_PATTERN: &str = "^[a-z][a-z0-9_-]{0,47}$";
+
 /// The `tools/list` document: one entry per tool with the JSON Schema of
 /// its arguments. Describe each tool for a model, not a programmer: say
 /// what it returns and when to use it.
 pub fn tools() -> Vec<Value> {
-    vec![json!({
-        "name": "get_account",
-        "title": "Account",
-        "description": "The account behind this API key: id, email, name, admin flag and join date. Call it first to confirm which account the tools act as.",
-        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
-        "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
-    })]
+    vec![
+        tool(
+            "get_account",
+            "Account",
+            "The account this connection acts as: id, email, name, admin flag and join date. Call it first to confirm which account the tools act as.",
+            no_arguments(),
+            true,
+            false,
+        ),
+        tool(
+            "update_profile",
+            "Rename account",
+            "Change the display name on the account and return the updated account. Email, password and sign-in methods can only be changed in the browser.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["name"],
+                "properties": { "name": { "type": "string", "maxLength": 100, "description": "The new display name; an empty string clears it." } },
+            }),
+            false,
+            false,
+        ),
+        tool(
+            "list_sandboxes",
+            "Running databases",
+            "The temporary databases this account is running now, each with its id, PostgreSQL major version and expires_at (Unix seconds). Use it to find an id to delete or to see how many of the 3 slots are free.",
+            no_arguments(),
+            true,
+            false,
+        ),
+        tool(
+            "create_sandbox",
+            "Start a database",
+            "Start a temporary PostgreSQL database and return its id, expires_at, user, database, connect_path and password. The password is returned only here, once. Start empty (optionally choosing a version and extensions) or from a template by name; a template fixes the version and extensions, so do not pass them with it. The database deletes itself at expires_at.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "template": { "type": "string", "pattern": NAME_PATTERN, "description": "Name of a template from list_templates to copy. Omit for an empty database." },
+                    "version": { "type": "integer", "enum": [16, 17, 18], "description": "PostgreSQL major version for an empty database. Default 16." },
+                    "extensions": { "type": "array", "items": { "type": "string", "enum": EXTENSIONS }, "uniqueItems": true, "description": "Extensions to create in an empty database." },
+                    "ttl_seconds": { "type": "integer", "minimum": 1, "maximum": 10800, "description": "Lifetime in seconds. Default and maximum 10800 (three hours). Prefer the shortest that covers the run." },
+                },
+            }),
+            false,
+            false,
+        ),
+        tool(
+            "delete_sandbox",
+            "Delete a database",
+            "Stop and delete a running database before it expires, freeing its slot. Its data is gone for good. Templates are not affected.",
+            one_id("The database id from create_sandbox or list_sandboxes."),
+            false,
+            true,
+        ),
+        tool(
+            "list_templates",
+            "Templates",
+            "The reusable snapshots saved on this account, each with its name and PostgreSQL major version. Pass a name to create_sandbox to start a database from it.",
+            no_arguments(),
+            true,
+            false,
+        ),
+        tool(
+            "build_template",
+            "Build a template",
+            "Run plain SQL (schema and synthetic seed data) in a fresh database and save the result as a named template that create_sandbox can copy. Templates cannot be changed: use a new name such as orders-v2 after editing the SQL. The SQL runs as one statement batch with a 12 second limit and may not use psql backslash commands. Never include production data.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["name"],
+                "properties": {
+                    "name": { "type": "string", "pattern": NAME_PATTERN, "description": "A new name: a lowercase letter, then lowercase letters, digits, hyphens or underscores, up to 48 characters." },
+                    "sql": { "type": "string", "description": "Plain SQL to run. The whole request must stay under 1 MiB." },
+                    "version": { "type": "integer", "enum": [16, 17, 18], "description": "PostgreSQL major version. Default 16." },
+                    "extensions": { "type": "array", "items": { "type": "string", "enum": EXTENSIONS }, "uniqueItems": true, "description": "Extensions to create before the SQL runs." },
+                },
+            }),
+            false,
+            false,
+        ),
+        tool(
+            "delete_template",
+            "Delete a template",
+            "Delete a saved template by name, freeing one of the 5 template slots. Databases already started from it keep running.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["name"],
+                "properties": { "name": { "type": "string", "pattern": NAME_PATTERN, "description": "The template name from list_templates." } },
+            }),
+            false,
+            true,
+        ),
+        tool(
+            "list_api_keys",
+            "API keys",
+            "The account's API keys by id, name and prefix, with when each was created and last used. Secrets are never returned; new keys are created in Settings in the browser.",
+            no_arguments(),
+            true,
+            false,
+        ),
+        tool(
+            "revoke_api_key",
+            "Revoke an API key",
+            "Revoke an API key by id. Requests using it fail from then on, including this connection if it uses that key.",
+            one_id("The key id from list_api_keys."),
+            false,
+            true,
+        ),
+        tool(
+            "list_connected_apps",
+            "Connected apps",
+            "The applications signed in to this account through OAuth, such as MCP clients, with when each connected, was last used and expires.",
+            no_arguments(),
+            true,
+            false,
+        ),
+        tool(
+            "disconnect_app",
+            "Disconnect an app",
+            "Disconnect an application by id so its tokens stop working, including this connection if it is that application.",
+            one_id("The connection id from list_connected_apps."),
+            false,
+            true,
+        ),
+        tool(
+            "list_waitlist",
+            "Waitlist (admin)",
+            "Admin accounts only. People who asked for access, newest first, with their note and a status of waiting, invited or joined.",
+            no_arguments(),
+            true,
+            false,
+        ),
+        tool(
+            "invite_waitlist_entry",
+            "Invite from waitlist (admin)",
+            "Admin accounts only. Email a private sign-up link to a waitlist entry. Inviting again replaces the earlier link. Only invite people the account owner has asked you to invite.",
+            one_id("The entry id from list_waitlist."),
+            false,
+            false,
+        ),
+    ]
+}
+
+/// Tool arguments as the same type the API endpoint takes, so both validate alike.
+fn arguments<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T, ApiError> {
+    let arguments = if arguments.is_null() { json!({}) } else { arguments };
+    serde_json::from_value(arguments)
+        .map_err(|error| ApiError::status(axum::http::StatusCode::BAD_REQUEST, format!("Invalid arguments: {error}.")))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ById {
+    id: uuid::Uuid,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ByName {
+    name: String,
+}
+
+/// How many items a listing holds, for the sentence the model reads first.
+fn count(document: &Value, key: &str) -> usize {
+    document[key].as_array().map_or(0, Vec::len)
 }
 
 /// Run one tool. `Ok(None)` means the name is unknown; the protocol layer
 /// turns that into an "unknown tool" error that lists the known names.
-async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) -> Result<Option<Value>, ApiError> {
-    let _ = arguments; // get_account takes none; your tools read theirs here.
+async fn call(state: &SharedState, user: &User, name: &str, args: Value) -> Result<Option<Value>, ApiError> {
+    use crate::api::{account, admin, managed};
     Ok(Some(match name {
         "get_account" => {
             let account = api::account_json(state, user).await?;
@@ -95,7 +276,67 @@ async fn call(state: &SharedState, user: &User, name: &str, arguments: Value) ->
                 Some(name) if !name.is_empty() => format!("{name} <{}>", user.email),
                 _ => user.email.clone(),
             };
-            tool_result(format!("This key belongs to {who}."), account)
+            tool_result(format!("This connection acts as {who}."), account)
+        }
+        "update_profile" => {
+            let updated = account::update_profile(state, user, &arguments(args)?).await?;
+            tool_result("The account name was updated.", updated)
+        }
+        "list_sandboxes" => {
+            let listing = managed::list_sandboxes(state, user.id).await?;
+            tool_result(format!("{} of 3 databases are running.", count(&listing, "sandboxes")), listing)
+        }
+        "create_sandbox" => {
+            let created = managed::create_sandbox(state, user, &arguments(args)?).await?;
+            tool_result(
+                "The database is running. Its password appears only in this result; do not log or commit it. \
+                 Connect through connect_path with the pg-cloud wrapper or an authenticated WebSocket.",
+                created,
+            )
+        }
+        "delete_sandbox" => {
+            let ById { id } = arguments(args)?;
+            tool_result("The database was deleted.", managed::delete_sandbox(state, user.id, id).await?)
+        }
+        "list_templates" => {
+            let listing = managed::list_templates(state, user.id).await?;
+            tool_result(format!("{} of 5 templates are saved.", count(&listing, "templates")), listing)
+        }
+        "build_template" => {
+            let built = managed::build_template(state, user.id, &arguments(args)?).await?;
+            tool_result("The template is ready. Pass its name to create_sandbox.", built)
+        }
+        "delete_template" => {
+            let ByName { name } = arguments(args)?;
+            tool_result("The template was deleted.", managed::delete_template(state, user.id, &name).await?)
+        }
+        "list_api_keys" => {
+            let listing = account::list_keys(state, user).await?;
+            tool_result(format!("The account has {} API keys.", count(&listing, "keys")), listing)
+        }
+        "revoke_api_key" => {
+            let ById { id } = arguments(args)?;
+            tool_result("The API key was revoked.", account::revoke_key(state, user, id).await?)
+        }
+        "list_connected_apps" => {
+            let listing = account::list_apps(state, user).await?;
+            tool_result(format!("{} applications are connected.", count(&listing, "apps")), listing)
+        }
+        "disconnect_app" => {
+            let ById { id } = arguments(args)?;
+            tool_result("The application was disconnected.", account::disconnect_app(state, user, id).await?)
+        }
+        "list_waitlist" => {
+            let listing = admin::list_waitlist(state, user).await?;
+            tool_result(format!("{} people are on the waitlist.", count(&listing, "entries")), listing)
+        }
+        "invite_waitlist_entry" => {
+            let ById { id } = arguments(args)?;
+            let invited = admin::invite(state, user, id).await?;
+            tool_result(
+                format!("An invitation was emailed to {}.", invited["email"].as_str().unwrap_or("them")),
+                invited,
+            )
         }
         _ => return Ok(None),
     }))
@@ -109,10 +350,24 @@ mod tests {
     fn every_tool_is_described_for_a_model() {
         let tools = tools();
         assert_eq!(tools[0]["name"], "get_account");
+        let mut names = std::collections::HashSet::new();
         for tool in &tools {
-            assert!(tool["description"].as_str().unwrap().len() > 40, "{}", tool["name"]);
-            assert_eq!(tool["inputSchema"]["type"], "object");
-            assert!(tool["annotations"]["readOnlyHint"].is_boolean(), "{}", tool["name"]);
+            let name = tool["name"].as_str().unwrap();
+            assert!(names.insert(name), "{name} is listed twice");
+            assert!(tool["description"].as_str().unwrap().len() > 40, "{name}");
+            assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
+            assert_eq!(tool["inputSchema"]["additionalProperties"], false, "{name}");
+            assert!(tool["annotations"]["readOnlyHint"].is_boolean(), "{name}");
+            // A tool that only reads never claims to destroy, and the reverse.
+            let read_only = tool["annotations"]["readOnlyHint"] == true;
+            let destructive = tool["annotations"]["destructiveHint"] == true;
+            assert!(!(read_only && destructive), "{name}");
+            assert_eq!(read_only, name.starts_with("get_") || name.starts_with("list_"), "{name}");
+            assert_eq!(
+                destructive,
+                ["delete_", "revoke_", "disconnect_"].iter().any(|prefix| name.starts_with(prefix)),
+                "{name}"
+            );
         }
         assert!(SERVER.instructions.contains("get_account"));
         assert_eq!(SERVER.title, crate::views::SITE_NAME);

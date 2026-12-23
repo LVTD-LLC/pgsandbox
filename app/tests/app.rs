@@ -1854,7 +1854,8 @@ async fn mcp_serves_the_account_tool_with_api_keys(pool: PgPool) {
     let tools = call(&app, rpc("tools/list", serde_json::json!({}))).await;
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["get_account"]);
+    assert_eq!(names[0], "get_account");
+    assert!(names.contains(&"create_sandbox") && names.contains(&"list_templates"), "{names:?}");
 
     let (status, _, me) = send(&app, bearer("/api/v1/me", Some(&key))).await;
     assert_eq!(status, StatusCode::OK);

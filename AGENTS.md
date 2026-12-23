@@ -54,10 +54,12 @@ app/                 The product. Edit freely.
   src/avatars.rs       optional profile pictures: the example of file storage (crates/core storage)
   src/admin.rs         admin authorization, operator role commands, paginated account overview
   src/api_keys.rs      optional personal API keys: the `api_keys` table, creation, revocation, bearer lookup
-  src/api/managed.rs   account-scoped hosted databases and WebSocket transport
+  src/api/managed.rs   account-scoped hosted databases and WebSocket transport; the operations the API, MCP and dashboard share
+  src/api/account.rs   profile name, API key listing and revocation, connected apps: endpoints and their shared operations
+  src/api/admin.rs     admin-only waitlist listing and invitations
   src/api.rs           optional JSON API at /api/v1: ApiUser extractor, JSON errors, shared endpoints,
                        generated OpenAPI document (/openapi.json and /api/v1/openapi.json) and Swagger UI (/api/v1/docs)
-  src/mcp.rs           optional MCP server at /mcp: your tools; protocol in crates/core/src/mcp.rs
+  src/mcp.rs           MCP server at /mcp: one tool per API operation, calling the same functions; protocol in crates/core/src/mcp.rs
   src/oauth_server.rs         optional OAuth 2.1 HTTP surface: metadata, registration, token/revoke endpoints, consent page,
                        sign-in return trip; protocol and SQL in crates/auth/src/oauth_server.rs
     views/oauth_server.rs     the consent and refusal pages
