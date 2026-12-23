@@ -80,11 +80,13 @@ Two frames, chosen in `views::layout`:
 ### Landing page
 
 `views::pages::home()` runs in this order and each section makes one argument:
-hero (promise, inline waitlist form, one terminal figure), facts strip, the
-problem, how it works (three numbered steps, each with a figure), agents,
-isolation, limits, questions, closing call to action. Keep exactly one `h1`.
-Section headings are `h2`; step and card titles are `h3`. Eyebrows appear only
-above the hero headline and above a section that is named after a feature.
+hero (what it is in one sentence, inline waitlist form, one terminal figure),
+when you would use it (concrete situations), how it works (three numbered
+steps, each with a figure), agents, pricing with the self-hosting option,
+limits, questions, closing call to action. Keep exactly one `h1`. Section
+headings are `h2`; step and item titles are `h3`. A heading should say what the
+section is on its own: no label above it, no coloured or italic word inside it,
+and numbers only where the reader follows a sequence.
 
 When the headline changes, update `HOME_TITLE` and `SITE_DESCRIPTION` in
 `views/mod.rs` to match and regenerate the default card.
@@ -151,4 +153,6 @@ and never close the ring.
 - A CSS framework, icon font or component library.
 - Modals for content that could be a page. Carousels. Auto-playing anything.
 - Grids of identical feature cards, stock illustrations, gradient blobs.
+- Decoration that would fit any product: labels above headings, dots or
+  squares before labels, statistics shown large for effect, arrows on buttons.
 - More than one primary action on a screen.

@@ -19,6 +19,9 @@ import psycopg
 from aiohttp import web, WSMsgType
 
 IMAGES = {
+    13: 'f0cffcc050a9f1f3c78a9968e221badc1cdd02e2ae15b1de9b12bee1ba5ea2db',
+    14: 'a54c8b1e143b22f16b0fd3e249e9297a6f08828a143ee7108b1b5ca51f352765',
+    15: 'd779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7',
     16: '8689d381567b857f523c0ec651a5b9143b352dc8b6c96c6823c566ba54a7458a',
     17: 'd37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85',
     18: 'd61945156bb80d74caf2b77220d826eca2c1bc4e28fc8d9a4b3b7addd490ad3d',
@@ -64,7 +67,8 @@ def cluster(rid, version, snapshot=None):
                 '--locale=C.UTF-8','--encoding=UTF8','--no-sync')
         execute('sh','-c','cat > /work/db/pg_hba.conf',input=b'local all postgres peer\nlocal postgres tester scram-sha-256\n')
     execute('pg_ctl','-D','/work/db','-l','/dev/null','-w','-t','8','-o',
-            "-k /sock -c listen_addresses='' -c shared_buffers=16MB -c max_connections=20 "
+            # PostgreSQL 13 still defaults to md5 passwords; pg_hba only accepts SCRAM.
+            "-k /sock -c listen_addresses='' -c password_encryption=scram-sha-256 -c shared_buffers=16MB -c max_connections=20 "
             "-c jit=off -c temp_file_limit=32768 -c log_statement=none",'start')
     return execute
 

@@ -41,7 +41,6 @@ fn email_link() -> Markup {
 pub fn about() -> Markup {
     html! {
         section class="page legal" {
-            p class="eyebrow" { "About" }
             h1 { "Why " (SITE_NAME) " exists" }
             div class="prose" {
                 p {
@@ -84,7 +83,6 @@ pub fn about() -> Markup {
 pub fn contact() -> Markup {
     html! {
         section class="page legal" {
-            p class="eyebrow" { "Contact" }
             h1 { "Contact " (SITE_NAME) }
             div class="prose" {
                 p {
@@ -137,7 +135,6 @@ pub fn contact() -> Markup {
 pub fn media_kit(state: &crate::AppState) -> Markup {
     html! {
         section class="page kit" {
-            p class="eyebrow" { "Media kit" }
             h1 { (SITE_NAME) " logos, colours and images" }
             p class="lede" { "Everything you need to write about or link to " (SITE_NAME) ". The mark is a database inside a countdown ring, because every database here deletes itself." }
             a class="btn btn-primary btn-lg" href=(state.asset_url("pgsandbox-media.zip")) download { "Download all assets (ZIP)" }

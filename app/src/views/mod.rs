@@ -29,11 +29,11 @@ use app_auth::User;
 use maud::{DOCTYPE, Markup, PreEscaped, html};
 
 pub const SITE_NAME: &str = "PGSandbox";
-pub const HOME_TITLE: &str = "Temporary Postgres for coding agents and CI";
+pub const HOME_TITLE: &str = "Throwaway Postgres databases for CI and coding agents";
 /// Search and link-preview summary for pages that do not pass their own description.
-pub const SITE_DESCRIPTION: &str = "PGSandbox gives each test run or coding agent its own temporary PostgreSQL database, built from your template and deleted within three hours.";
+pub const SITE_DESCRIPTION: &str = "PGSandbox gives each CI job or coding agent its own PostgreSQL database with your schema and seed data in it, then deletes it when the run ends.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
-pub const OG_IMAGE_ALT: &str = "PGSandbox: Give every agent run its own Postgres. A database inside a countdown ring, with a lifetime bar running down.";
+pub const OG_IMAGE_ALT: &str = "PGSandbox: A throwaway Postgres for every test run. A database inside a countdown ring, with a bar showing its time running down.";
 
 /// `08 Oct 2026`, for account and key listings.
 pub fn short_date(t: time::OffsetDateTime) -> String {
@@ -189,13 +189,15 @@ fn footer() -> Markup {
                 div class="footer-grid" {
                     div {
                         a class="brand" href="/" { (logo()) span { (SITE_NAME) } }
-                        p { "Temporary Postgres databases for coding agents and CI. Each one starts from your template and deletes itself." }
+                        p { "Throwaway Postgres databases for CI and coding agents. Each one starts from your template and deletes itself. Open source." }
                     }
                     div {
                         h2 { "Product" }
                         nav aria-label="Product" {
                             a href="/#how" { "How it works" }
+                            a href="/#uses" { "When to use it" }
                             a href="/#agents" { "For agents" }
+                            a href="/#pricing" { "Pricing" }
                             a href="/#limits" { "Limits" }
                             @if cfg!(feature = "docs") { a href="/docs" { "Docs" } }
                             @if cfg!(feature = "api") { a href="/api/v1/docs" { "API reference" } }
@@ -342,6 +344,7 @@ fn navbar(state: &AppState, page: &Page<'_>) -> Markup {
                 div class="header-actions" {
                     nav class="resource-nav" aria-label="Resources" {
                         a class="nav-link" href="/#how" { "How it works" }
+                        a class="nav-link" href="/#pricing" { "Pricing" }
                         @if cfg!(feature = "docs") { a class="nav-link" href="/docs" aria-current=[page.path.starts_with("/docs").then_some("true")] { "Docs" } }
                         @if cfg!(feature = "blog") { a class="nav-link" href="/blog" aria-current=[page.path.starts_with("/blog").then_some("true")] { "Blog" } }
                     }

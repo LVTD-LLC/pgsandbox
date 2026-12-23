@@ -229,7 +229,7 @@ fn home(state: &SharedState, user: Option<&User>) -> Markup {
     let join = Join::Contact;
     let body = maud::html! {
         (views::pages::home(&join))
-        @if let Join::Waitlist { turnstile: Some(_) } = join { script async defer src=(turnstile_script()) {} }
+        @if let Join::Waitlist { turnstile: Some(_) } = join { script defer src=(state.asset_url("bot-check.js")) data-api=(turnstile_script()) {} }
     };
     views::layout(state, Page { title: views::HOME_TITLE, path: "/", user, body })
 }

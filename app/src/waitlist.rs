@@ -251,7 +251,7 @@ fn render(
     let turnstile = state.turnstile.as_ref().map(crate::turnstile::Client::site_key);
     let body = maud::html! {
         (views::waitlist::form(email, use_case, error, turnstile))
-        @if turnstile.is_some() { script async defer src=(crate::turnstile::SCRIPT) {} }
+        @if turnstile.is_some() { script defer src=(state.asset_url("bot-check.js")) data-api=(crate::turnstile::SCRIPT) {} }
     };
     html(status, views::layout(state, Page { title: views::waitlist::TITLE, path: PATH, user, body }))
 }
@@ -260,7 +260,7 @@ pub fn page(state: &SharedState, user: Option<&app_auth::User>) -> maud::Markup 
     let turnstile = state.turnstile.as_ref().map(crate::turnstile::Client::site_key);
     let body = maud::html! {
         (views::waitlist::form("", "", None, turnstile))
-        @if turnstile.is_some() { script async defer src=(crate::turnstile::SCRIPT) {} }
+        @if turnstile.is_some() { script defer src=(state.asset_url("bot-check.js")) data-api=(crate::turnstile::SCRIPT) {} }
     };
     views::layout(state, Page { title: views::waitlist::TITLE, path: PATH, user, body })
 }

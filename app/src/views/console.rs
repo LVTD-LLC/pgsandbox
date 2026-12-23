@@ -1,5 +1,5 @@
 //! Databases, Templates and Connect: the signed-in product pages.
-use crate::console::{Created, EXTENSIONS, Flash, MAX_SANDBOXES, MAX_TEMPLATES, MAX_TTL, Sandbox, Template};
+use crate::console::{Created, EXTENSIONS, Flash, MAX_SANDBOXES, MAX_TEMPLATES, MAX_TTL, Sandbox, Template, VERSIONS};
 use maud::{Markup, html};
 
 /// `2 h 14 min`, `48 s`: how long until a database deletes itself.
@@ -37,7 +37,7 @@ fn version_select(selected: Option<u8>) -> Markup {
     html! {
         label { "PostgreSQL"
             select name="version" {
-                @for version in [16u8, 17, 18] { option value=(version) selected[selected == Some(version)] { (version) } }
+                @for version in VERSIONS { option value=(version) selected[selected.unwrap_or(16) == version] { (version) } }
             }
         }
     }
@@ -216,17 +216,43 @@ pub fn templates(saved: &[Template], notice: &Flash, draft: &Draft<'_>) -> Marku
     }
 }
 
+/// Instructions an agent can follow on its own to connect and start using the service.
+pub fn agent_prompt(site_url: &str) -> String {
+    format!(
+        "Set up PGSandbox for this project. PGSandbox gives each test run its own temporary PostgreSQL database.\n\n\
+         1. Add the MCP server {site_url}/mcp to your MCP configuration. It uses Streamable HTTP and OAuth. In Claude Code the command is:\n   \
+         claude mcp add --transport http pgsandbox {site_url}/mcp\n\
+         2. Ask me to finish the browser sign-in when it opens. Do not ask me for an API key.\n\
+         3. Call get_account to confirm which account you are connected as.\n\
+         4. Read this project's migrations or schema. Call build_template with that SQL and a small set of made-up seed rows. Name it after the project with a version, for example myapp-v1. Never use production data.\n\
+         5. When you need a database for tests, call create_sandbox with that template and the shortest ttl_seconds that covers the run. The password is returned once: keep it out of logs, commits and pull request comments.\n\
+         6. Call delete_sandbox when the run ends.\n\n\
+         Limits: 3 running databases, 5 templates, 3 hours at most per database. Docs: {site_url}/docs/mcp and {site_url}/llms.txt"
+    )
+}
+
 pub fn connect(site_url: &str, keys: usize) -> Markup {
     html! {
         section class="page" {
             div class="page-head" {
                 div {
                     h1 { "Connect" }
-                    p { "Three ways to start databases without opening this dashboard." }
+                    p { "Start databases from an agent, from CI or from a script." }
+                }
+            }
+            section class="card" aria-labelledby="prompt-heading" {
+                div class="card-head" { h2 id="prompt-heading" { "Let your agent set itself up" } }
+                div class="card-body" {
+                    p { "Paste this into Claude Code, Cursor or another coding agent. It adds the MCP server, asks you to sign in, and builds a first template from your project." }
+                    pre class="prompt" id="agent-prompt" { (agent_prompt(site_url)) }
+                    div class="copy-row" {
+                        button class="btn btn-primary" type="button" data-copy="agent-prompt" { "Copy prompt" }
+                        span data-copy-status role="status" aria-live="polite" {}
+                    }
                 }
             }
             section class="card" aria-labelledby="agent-heading" {
-                div class="card-head" { h2 id="agent-heading" { "A coding agent, over MCP" } span class="badge" { "OAuth" } }
+                div class="card-head" { h2 id="agent-heading" { "Or connect an agent by hand" } span class="badge" { "MCP with OAuth" } }
                 ol class="guide" {
                     li { div {
                         h3 { "Add the server to your client" }

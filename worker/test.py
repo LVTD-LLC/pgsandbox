@@ -21,6 +21,21 @@ async def main():
                 db.execute('truncate orders')
             await call('DELETE','/sandboxes/'+run['id'])
         await call('DELETE','/templates/orders')
+        # Every supported major starts empty and from a template, and authenticates with SCRAM.
+        for version in (13,14,15,16,17,18):
+            name='v'+str(version)
+            await call('POST','/templates',{'name':name,'version':version,'sql':'create table t(id int); insert into t values(7)','extensions':['citext']})
+            for body in ({'version':version},{'template':name}):
+                run=await call('POST','/sandboxes',body)
+                assert run['version']==version,run
+                with psycopg.connect(host='/run/pgbox/'+run['id'],user='tester',password=run['password'],dbname='postgres') as db:
+                    assert db.execute('show server_version_num').fetchone()[0].startswith(str(version)),version
+                    assert db.execute('show password_encryption').fetchone()[0]=='scram-sha-256'
+                    if 'template' in body:
+                        assert db.execute('select id from t').fetchone()[0]==7
+                await call('DELETE','/sandboxes/'+run['id'])
+            await call('DELETE','/templates/'+name)
+        await call('POST','/sandboxes',{'version':12},status=400)
         assert (await call('GET','/sandboxes'))['sandboxes']==[]
-        print('isolation, privileges, templates, cleanup passed')
+        print('isolation, privileges, templates, versions 13-18, cleanup passed')
 asyncio.run(main())
