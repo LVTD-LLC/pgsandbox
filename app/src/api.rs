@@ -19,6 +19,8 @@
 //! (`/api/v1/docs`) are generated from those annotations and types, so a
 //! new endpoint is documented the moment it is registered.
 
+pub mod account;
+pub mod admin;
 pub mod managed;
 use crate::{AppError, SharedState, api_keys};
 use app_auth::User;
@@ -52,7 +54,12 @@ pub fn router() -> Router<SharedState> {
 /// a route added with plain `.route` is served but missing from the
 /// OpenAPI document. Handlers sharing a path go in the same `routes!`.
 fn documented_routes() -> OpenApiRouter<SharedState> {
-    OpenApiRouter::new().routes(routes!(info)).routes(routes!(me)).merge(managed::routes())
+    OpenApiRouter::new()
+        .routes(routes!(info))
+        .routes(routes!(me, account::patch_me))
+        .merge(account::routes())
+        .merge(managed::routes())
+        .merge(admin::routes())
 }
 
 // ---------------------------------------------------------------------------
@@ -67,7 +74,11 @@ const BEARER: &str = "api_key";
     info(description = "Send a personal API key from Settings as `Authorization: Bearer sr_...`. \
         Every error is a JSON object with an `error` message."),
     modifiers(&Document),
-    tags((name = "service", description = "This service"), (name = "account", description = "The account behind the key")),
+    tags(
+        (name = "service", description = "This service"),
+        (name = "account", description = "The account behind the key"),
+        (name = "admin", description = "Operator endpoints; the account needs the admin role"),
+    ),
 )]
 struct ApiDoc;
 
@@ -287,7 +298,7 @@ async fn info() -> Response {
 
 /// The account behind an API key.
 #[derive(Serialize, ToSchema)]
-struct Account {
+pub(crate) struct Account {
     id: Uuid,
     #[schema(example = "you@example.com")]
     email: String,
@@ -351,13 +362,20 @@ mod tests {
         assert_eq!(
             operations,
             [
+                "DELETE /api/v1/apps/{id}",
+                "DELETE /api/v1/keys/{id}",
                 "DELETE /api/v1/sandboxes/{id}",
                 "DELETE /api/v1/templates/{name}",
                 "GET /api/v1",
+                "GET /api/v1/admin/waitlist",
+                "GET /api/v1/apps",
+                "GET /api/v1/keys",
                 "GET /api/v1/me",
                 "GET /api/v1/sandboxes",
                 "GET /api/v1/sandboxes/{id}/connect",
                 "GET /api/v1/templates",
+                "PATCH /api/v1/me",
+                "POST /api/v1/admin/waitlist/{id}/invite",
                 "POST /api/v1/sandboxes",
                 "POST /api/v1/templates"
             ]

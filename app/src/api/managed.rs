@@ -1,5 +1,6 @@
 //! Only authenticated owners reach the worker. No user-supplied host, path or tenant ID.
 use super::{ApiError, ApiUser, SharedState, json_response};
+use app_auth::User;
 use axum::{
     Json,
     extract::{Path, Request, State},
@@ -11,9 +12,13 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+/// Where the isolated worker listens. Only tests point anywhere else.
+const WORKER: &str = "https://10.10.10.30:8443";
+
 pub struct Config {
     client: reqwest::Client,
     token: String,
+    base: String,
 }
 impl Config {
     pub fn from_env() -> anyhow::Result<Option<Self>> {
@@ -28,7 +33,14 @@ impl Config {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(std::time::Duration::from_secs(4))
             .build()?;
-        Ok(Some(Self { client, token }))
+        Ok(Some(Self { client, token, base: WORKER.to_owned() }))
+    }
+
+    /// A worker at `base` reached without the pinned certificate: for tests
+    /// that stand a double in for the worker. Production always uses [`Self::from_env`].
+    pub fn at(base: &str, token: &str) -> anyhow::Result<Self> {
+        let client = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build()?;
+        Ok(Self { client, token: token.to_owned(), base: base.trim_end_matches('/').to_owned() })
     }
 }
 
@@ -37,10 +49,11 @@ fn unavailable() -> ApiError {
 }
 fn request(state: &SharedState, owner: Uuid, method: Method, path: &str) -> Result<reqwest::RequestBuilder, ApiError> {
     let worker = state.managed.as_ref().ok_or_else(unavailable)?;
-    Ok(worker.client.request(method, format!("https://10.10.10.30:8443/{owner}/{path}")).bearer_auth(&worker.token))
+    Ok(worker.client.request(method, format!("{}/{owner}/{path}", worker.base)).bearer_auth(&worker.token))
 }
 
-async fn send(req: reqwest::RequestBuilder) -> Result<Response, ApiError> {
+/// The worker's JSON answer, or the error a caller can act on.
+async fn fetch(req: reqwest::RequestBuilder) -> Result<Value, ApiError> {
     let res = req.timeout(std::time::Duration::from_secs(50)).send().await.map_err(|_| unavailable())?;
     let status = res.status();
     if !status.is_success() {
@@ -55,14 +68,12 @@ async fn send(req: reqwest::RequestBuilder) -> Result<Response, ApiError> {
         };
         return Err(ApiError::status(status, message));
     }
-    let body: Value =
-        serde_json::from_slice(&res.bytes().await.map_err(|_| unavailable())?).map_err(|_| unavailable())?;
-    Ok(json_response(status, body))
+    serde_json::from_slice(&res.bytes().await.map_err(|_| unavailable())?).map_err(|_| unavailable())
 }
 
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct Template {
+pub struct Template {
     name: String,
     #[serde(default)]
     sql: String,
@@ -73,7 +84,7 @@ struct Template {
 
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct Sandbox {
+pub struct Sandbox {
     template: Option<String>,
     version: Option<u8>,
     #[serde(default)]
@@ -82,9 +93,67 @@ struct Sandbox {
     ttl_seconds: Option<u32>,
 }
 
-fn payload<T: Serialize>(body: Result<Json<T>, axum::extract::rejection::JsonRejection>) -> Result<String, ApiError> {
-    let Json(input) = body.map_err(|_| ApiError::status(StatusCode::BAD_REQUEST, "Expected a valid JSON object."))?;
-    serde_json::to_string(&input).map_err(|_| unavailable())
+fn parsed<T>(body: Result<Json<T>, axum::extract::rejection::JsonRejection>) -> Result<T, ApiError> {
+    body.map(|Json(input)| input)
+        .map_err(|_| ApiError::status(StatusCode::BAD_REQUEST, "Expected a valid JSON object."))
+}
+
+fn post(
+    state: &SharedState,
+    owner: Uuid,
+    path: &str,
+    body: &impl Serialize,
+) -> Result<reqwest::RequestBuilder, ApiError> {
+    Ok(request(state, owner, Method::POST, path)?
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(serde_json::to_string(body).map_err(|_| unavailable())?))
+}
+
+// ---------------------------------------------------------------------------
+// The operations. The JSON API, the MCP tools and the dashboard all call these,
+// so the three never disagree about what an account can do.
+// ---------------------------------------------------------------------------
+
+/// Start a temporary Postgres cluster. The result carries the only copy of its password.
+pub async fn create_sandbox(state: &SharedState, user: &User, input: &Sandbox) -> Result<Value, ApiError> {
+    let created = fetch(post(state, user.id, "sandboxes", input)?).await?;
+    #[cfg(feature = "posthog-product")]
+    state.track(user, "sandbox created", serde_json::json!({}));
+    // Reporting errors must not discard one-time credentials or encourage retries.
+    if record_creation(&state.pool).await.is_err() {
+        tracing::warn!("Failed to count hosted database creation");
+    }
+    Ok(created)
+}
+
+/// The account's running databases: `{"sandboxes": [{id, version, expires_at}]}`.
+pub async fn list_sandboxes(state: &SharedState, owner: Uuid) -> Result<Value, ApiError> {
+    fetch(request(state, owner, Method::GET, "sandboxes")?).await
+}
+
+pub async fn delete_sandbox(state: &SharedState, owner: Uuid, id: Uuid) -> Result<Value, ApiError> {
+    fetch(request(state, owner, Method::DELETE, &format!("sandboxes/{id}"))?).await
+}
+
+/// Build a reusable snapshot from plain SQL.
+pub async fn build_template(state: &SharedState, owner: Uuid, input: &Template) -> Result<Value, ApiError> {
+    fetch(post(state, owner, "templates", input)?).await
+}
+
+/// The account's snapshots: `{"templates": [{name, version}]}`.
+pub async fn list_templates(state: &SharedState, owner: Uuid) -> Result<Value, ApiError> {
+    fetch(request(state, owner, Method::GET, "templates")?).await
+}
+
+pub async fn delete_template(state: &SharedState, owner: Uuid, name: &str) -> Result<Value, ApiError> {
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err(ApiError::status(StatusCode::BAD_REQUEST, "Invalid template name."));
+    }
+    fetch(request(state, owner, Method::DELETE, &format!("templates/{name}"))?).await
+}
+
+fn ok(value: Value) -> Response {
+    json_response(StatusCode::OK, value)
 }
 
 /// Create a temporary Postgres cluster. Save the password now; it is not shown again.
@@ -94,19 +163,7 @@ async fn create(
     ApiUser(u): ApiUser,
     body: Result<Json<Sandbox>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiError> {
-    let response = send(
-        request(&s, u.id, Method::POST, "sandboxes")?
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(payload(body)?),
-    )
-    .await?;
-    #[cfg(feature = "posthog-product")]
-    s.track(&u, "sandbox created", serde_json::json!({}));
-    // Reporting errors must not discard one-time credentials or encourage retries.
-    if record_creation(&s.pool).await.is_err() {
-        tracing::warn!("Failed to count hosted database creation");
-    }
-    Ok(response)
+    Ok(ok(create_sandbox(&s, &u, &parsed(body)?).await?))
 }
 /// Build a reusable snapshot from plain SQL.
 #[utoipa::path(post,path="/templates",request_body=Template,security(("api_key"=[])),responses((status=200,description="Snapshot ready")))]
@@ -115,27 +172,22 @@ async fn build(
     ApiUser(u): ApiUser,
     body: Result<Json<Template>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, ApiError> {
-    send(
-        request(&s, u.id, Method::POST, "templates")?
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(payload(body)?),
-    )
-    .await
+    Ok(ok(build_template(&s, u.id, &parsed(body)?).await?))
 }
 /// List your active databases.
 #[utoipa::path(get,path="/sandboxes",security(("api_key"=[])),responses((status=200,description="Active databases")))]
 async fn list(State(s): State<SharedState>, ApiUser(u): ApiUser) -> Result<Response, ApiError> {
-    send(request(&s, u.id, Method::GET, "sandboxes")?).await
+    Ok(ok(list_sandboxes(&s, u.id).await?))
 }
 /// List your snapshots.
 #[utoipa::path(get,path="/templates",security(("api_key"=[])),responses((status=200,description="Templates")))]
 async fn templates(State(s): State<SharedState>, ApiUser(u): ApiUser) -> Result<Response, ApiError> {
-    send(request(&s, u.id, Method::GET, "templates")?).await
+    Ok(ok(list_templates(&s, u.id).await?))
 }
 /// Destroy a database before expiry.
 #[utoipa::path(delete,path="/sandboxes/{id}",security(("api_key"=[])),responses((status=200,description="Deleted")))]
 async fn remove(State(s): State<SharedState>, ApiUser(u): ApiUser, Path(id): Path<Uuid>) -> Result<Response, ApiError> {
-    send(request(&s, u.id, Method::DELETE, &format!("sandboxes/{id}"))?).await
+    Ok(ok(delete_sandbox(&s, u.id, id).await?))
 }
 /// Delete a snapshot without affecting running copies.
 #[utoipa::path(delete,path="/templates/{name}",security(("api_key"=[])),responses((status=200,description="Deleted")))]
@@ -144,10 +196,7 @@ async fn drop_template(
     ApiUser(u): ApiUser,
     Path(name): Path<String>,
 ) -> Result<Response, ApiError> {
-    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return Err(ApiError::status(StatusCode::BAD_REQUEST, "Invalid template name."));
-    }
-    send(request(&s, u.id, Method::DELETE, &format!("templates/{name}"))?).await
+    Ok(ok(delete_template(&s, u.id, &name).await?))
 }
 /// Tunnel PostgreSQL protocol bytes in binary WebSocket frames.
 #[utoipa::path(get,path="/sandboxes/{id}/connect",security(("api_key"=[])),responses((status=101,description="WebSocket connection")))]

@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Give agents the whole product over MCP: tools to build templates, start, list and delete databases, rename the account, list and revoke API keys, list and disconnect OAuth apps, and (for admins) read the waitlist and send invitations. Each tool shares its implementation with a JSON API endpoint; new endpoints cover the profile name, keys, connected apps and the waitlist. Neither door can create keys or change sign-in settings.
 - Replace open sign-up with a waitlist: /waitlist stores each request, emails the owner with the applicant as Reply-To and posts the same notice through Apprise. Admins send invitations from /admin; an invitation link creates the account for the invited address only. `SIGNUP_MODE=open` restores open sign-up.
 - Bind the main deploy job directly to the production environment and check credentials before building.
 - Combine the runner, hosted CLI, worker and web application. Require PostgreSQL 16–18 runner checks before deployment.
