@@ -55,6 +55,67 @@ impl Job for SendWelcomeEmail {
     }
 }
 
+/// Tell the owner by email that someone joined the waitlist. Reply-To is the
+/// applicant, so answering the notification writes to them. Enqueued in the
+/// transaction that stores the entry (`waitlist::join`).
+#[cfg(feature = "auth")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct NotifyWaitlistEmail {
+    pub entry_id: Uuid,
+}
+
+#[cfg(feature = "auth")]
+fn waitlist_notice(state: &SharedState, entry: &crate::waitlist::Entry) -> (String, String) {
+    let note = if entry.use_case.is_empty() { "(no note)" } else { entry.use_case.as_str() };
+    (
+        format!("{SITE_NAME} waitlist: {}", entry.email),
+        format!(
+            "{} joined the {SITE_NAME} waitlist.\n\nWhat they want it for:\n{note}\n\nInvite them: {}/admin#waitlist",
+            entry.email,
+            state.cfg.site_url.trim_end_matches('/')
+        ),
+    )
+}
+
+#[cfg(feature = "auth")]
+impl Job for NotifyWaitlistEmail {
+    const KIND: &'static str = "notify_waitlist_email";
+    const MAX_ATTEMPTS: u32 = 8;
+    type State = SharedState;
+
+    async fn run(self, state: SharedState, cx: Context) -> Result<(), JobError> {
+        // Nobody to tell, or no way to send: success, not a retry.
+        let (Some(mail), Some(owner)) = (&state.email, &state.waitlist.notify_email) else { return Ok(()) };
+        let Some(entry) = crate::waitlist::get(&cx.pool, self.entry_id).await? else { return Ok(()) };
+        let (subject, text) = waitlist_notice(&state, &entry);
+        mail.send_message_with_reply_to(owner, &subject, &text, Some(&entry.email)).await?;
+        Ok(())
+    }
+}
+
+/// The same notice through Apprise (Slack and anything else routed there).
+/// A separate job so a failure here never resends the email.
+#[cfg(feature = "auth")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct NotifyWaitlistApprise {
+    pub entry_id: Uuid,
+}
+
+#[cfg(feature = "auth")]
+impl Job for NotifyWaitlistApprise {
+    const KIND: &'static str = "notify_waitlist_apprise";
+    const MAX_ATTEMPTS: u32 = 8;
+    type State = SharedState;
+
+    async fn run(self, state: SharedState, cx: Context) -> Result<(), JobError> {
+        let Some(apprise) = &state.waitlist.apprise else { return Ok(()) };
+        let Some(entry) = crate::waitlist::get(&cx.pool, self.entry_id).await? else { return Ok(()) };
+        let (title, body) = waitlist_notice(&state, &entry);
+        apprise.notify(&title, &body).await?;
+        Ok(())
+    }
+}
+
 /// Remove everything a deleted account stored in Qdrant. Enqueued in the
 /// transaction that deletes the user (`settings::delete`), so the purge
 /// survives a crash and a Qdrant outage never blocks deleting an account.
@@ -84,7 +145,8 @@ impl Job for PurgeVectors {
 pub fn registry() -> Registry<SharedState> {
     let registry = Registry::new();
     #[cfg(feature = "auth")]
-    let registry = registry.register::<SendWelcomeEmail>();
+    let registry =
+        registry.register::<SendWelcomeEmail>().register::<NotifyWaitlistEmail>().register::<NotifyWaitlistApprise>();
     #[cfg(feature = "qdrant")]
     let registry = registry.register::<PurgeVectors>();
     registry

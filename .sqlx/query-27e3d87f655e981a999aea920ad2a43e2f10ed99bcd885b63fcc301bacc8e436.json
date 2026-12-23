@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id, w.email, w.use_case, w.created_at, w.invited_at,\n                  EXISTS (SELECT 1 FROM users u WHERE u.email = w.email) AS \"joined!\"\n           FROM waitlist_entries w ORDER BY w.created_at DESC, w.id DESC LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "use_case",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "use_case"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "invited_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "invited_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "joined!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "27e3d87f655e981a999aea920ad2a43e2f10ed99bcd885b63fcc301bacc8e436"
+}

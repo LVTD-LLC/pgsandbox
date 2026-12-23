@@ -8,6 +8,7 @@
 //! - [`mcp`]    optional MCP server at `/mcp` for coding agents, same credentials
 //! - [`oauth_server`]  optional OAuth 2.1 server so hosted agents connect with a sign-in instead of a key
 //! - [`jobs`]   background job kinds and their registry
+//! - [`waitlist`] access requests, owner notifications and invitations while sign-up is by invitation
 //! - [`avatars`] optional profile pictures: the example of file storage (`app_core::storage`)
 //! - [`two_factor`] authenticator-app enrolment and the sign-in code prompt
 //! - [`social_login`] optional Google and GitHub sign-in, linking and session-bound confirmation
@@ -62,6 +63,8 @@ pub mod vectors;
 #[cfg(feature = "auth")]
 pub mod verification;
 pub mod views;
+#[cfg(feature = "auth")]
+pub mod waitlist;
 
 use app_auth::AuthState;
 #[cfg(feature = "auth")]
@@ -96,6 +99,10 @@ pub struct AppState {
     pub vectors: Option<vectors::Client>,
     #[cfg(feature = "auth")]
     pub email: Option<verification::Client>,
+    /// Sign-up mode and where waitlist notifications go (`SIGNUP_MODE`,
+    /// `WAITLIST_NOTIFY_EMAIL`, `APPRISE_NOTIFY_URL`). Open and silent by default.
+    #[cfg(feature = "auth")]
+    pub waitlist: waitlist::Config,
     /// Cloudflare Turnstile on the email sign-up and sign-in forms, `None`
     /// until `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set.
     #[cfg(feature = "auth")]
@@ -284,6 +291,8 @@ pub fn build_configured(
             .expect("RATE_LIMIT_PER_MINUTE must be a number and CLIENT_IP_HEADER a header name"),
         #[cfg(feature = "auth")]
         email: None,
+        #[cfg(feature = "auth")]
+        waitlist: Default::default(),
         #[cfg(feature = "auth")]
         turnstile: None,
         #[cfg(feature = "social-login")]

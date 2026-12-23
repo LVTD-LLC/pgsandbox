@@ -105,6 +105,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           PGBOX_TOKEN: ${{ secrets.PGBOX_TOKEN }}
+          APPRISE_NOTIFY_URL: ${{ secrets.APPRISE_NOTIFY_URL }}
         run: |
           # Boots Postgres the first time; skipped when it already exists.
           kamal accessory boot all
@@ -123,6 +124,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           PGBOX_TOKEN: ${{ secrets.PGBOX_TOKEN }}
+          APPRISE_NOTIFY_URL: ${{ secrets.APPRISE_NOTIFY_URL }}
         run: kamal lock release || true
 
       - name: Verify deployed revision

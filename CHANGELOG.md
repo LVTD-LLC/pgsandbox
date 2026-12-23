@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Replace open sign-up with a waitlist: /waitlist stores each request, emails the owner with the applicant as Reply-To and posts the same notice through Apprise. Admins send invitations from /admin; an invitation link creates the account for the invited address only. `SIGNUP_MODE=open` restores open sign-up.
 - Bind the main deploy job directly to the production environment and check credentials before building.
 - Combine the runner, hosted CLI, worker and web application. Require PostgreSQL 16–18 runner checks before deployment.
 

@@ -63,6 +63,8 @@ app/                 The product. Edit freely.
     views/oauth_server.rs     the consent and refusal pages
   src/verification.rs  signup codes (`auth`), mail transport (Mailgun, or the log locally), pending state and send budgets
   src/turnstile.rs     optional Cloudflare Turnstile bot check on the email sign-up and sign-in forms (`auth`)
+  src/waitlist.rs      /waitlist requests, owner notifications (email and Apprise jobs), admin invitations,
+                       and the invitation gate on sign-up (`SIGNUP_MODE`)
   src/passkeys.rs      passkey (WebAuthn) JSON handlers; assets/passkeys.js drives the browser
   src/two_factor.rs    authenticator-app (TOTP) enrolment on /settings/two-factor and the sign-in code prompt
   src/social_login.rs  optional sign-in providers: sign-up/sign-in, linking from settings, session-bound confirmation

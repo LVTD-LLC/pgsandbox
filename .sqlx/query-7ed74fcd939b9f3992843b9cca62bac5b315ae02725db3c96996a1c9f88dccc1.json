@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.email FROM waitlist_entries w\n         WHERE w.invite_hash = $1 AND NOT EXISTS (SELECT 1 FROM users u WHERE u.email = w.email)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7ed74fcd939b9f3992843b9cca62bac5b315ae02725db3c96996a1c9f88dccc1"
+}

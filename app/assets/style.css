@@ -58,6 +58,8 @@ code { font-family: var(--mono); font-size: 13px; }
 .admin-table thead { background: var(--bg-soft); }
 .admin-table tbody th { font-weight: 500; white-space: nowrap; }
 .admin-table td { white-space: nowrap; }
+.admin-table .admin-note { white-space: normal; min-width: 220px; max-width: 420px; overflow-wrap: anywhere; }
+.admin-page h2 { margin-top: 40px; font-size: 20px; }
 .admin-pagination { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 
 /* Header */
@@ -100,8 +102,10 @@ code { font-family: var(--mono); font-size: 13px; }
 .narrow { max-width: 420px; }
 .form { display: flex; flex-direction: column; gap: 16px; margin-top: 28px; }
 .form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
-.form input { font: inherit; font-size: 14px; font-weight: 400; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--card); color: var(--fg); width: 100%; }
-.form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.form input, .form textarea { font: inherit; font-size: 14px; font-weight: 400; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--card); color: var(--fg); width: 100%; }
+.form input:focus, .form textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.form textarea { resize: vertical; min-height: 96px; line-height: 1.5; }
+.form input[readonly] { background: var(--bg-soft); color: var(--fg-muted); }
 .form .btn { align-self: flex-start; }
 .alert { background: var(--accent-soft); color: var(--accent); border-radius: 8px; padding: 10px 14px; font-size: 14px; margin-top: 20px; }
 .switch { margin-top: 20px; }

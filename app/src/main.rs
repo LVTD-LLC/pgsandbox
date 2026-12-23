@@ -149,6 +149,7 @@ async fn run(
         {
             std::sync::Arc::get_mut(&mut state).expect("unique state").managed = app::api::managed::Config::from_env()?;
         }
+        std::sync::Arc::get_mut(&mut state).expect("unique state").waitlist = app::waitlist::Config::from_env()?;
         let turnstile = app::turnstile::Client::from_env()?;
         std::sync::Arc::get_mut(&mut state).expect("unique state").turnstile = turnstile;
     }

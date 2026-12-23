@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT invite_hash FROM waitlist_entries",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "invite_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "waitlist_entries",
+            "name": "invite_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d87fa5754aa3642d3f3a6251e91b74ccc038266c4e4266e10677f9520618ff31"
+}

@@ -42,7 +42,8 @@ These hold whatever the product becomes, because the starting point provides the
 
 - Pages render on the server and arrive complete. Nothing waits on JavaScript.
 - A visitor can read every public page in light or dark mode, on any screen size.
-- Signing up takes an email address, a password and a six-character code.
+- Access is by invitation: a visitor joins the waitlist, the owner replies personally and sends an
+  invitation. Signing up from it takes a password and a six-character code.
 - A signed-in person can manage their own account without contacting anyone:
   profile, password, passkeys, two-factor and deletion.
 - Public pages carry a search description and a link-preview image.
