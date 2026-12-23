@@ -22,7 +22,7 @@ const CONTACT: (&str, &str, &str) = (
     "Contact us by email for questions, account help, billing, privacy requests, security reports and partnerships.",
 );
 const MEDIA_KIT: (&str, &str, &str) =
-    ("/media-kit", "Media kit", "Download PGSandbox logos, icons, covers and social graphics in SVG and PNG.");
+    ("/media-kit", "Media kit", "Download PGSandbox logos, icons, colours, covers and social images in SVG and PNG.");
 /// Public company pages, listed in the sitemap and IndexNow. The waitlist needs accounts.
 #[cfg(feature = "auth")]
 pub const PAGES: &[(&str, &str, &str)] =
@@ -137,15 +137,16 @@ pub fn contact() -> Markup {
 pub fn media_kit(state: &crate::AppState) -> Markup {
     html! {
         section class="page kit" {
-            h1 { (SITE_NAME) " media kit" }
-            p class="lede" { "Start each test with a fresh Postgres database cloned from your template." }
+            p class="eyebrow" { "Media kit" }
+            h1 { (SITE_NAME) " logos, colours and images" }
+            p class="lede" { "Everything you need to write about or link to " (SITE_NAME) ". The mark is a database inside a countdown ring, because every database here deletes itself." }
             a class="btn btn-primary btn-lg" href=(state.asset_url("pgsandbox-media.zip")) download { "Download all assets (ZIP)" }
-            h2 { "Logos and icons" }
-            p { "Use the full logo when space allows. Keep the proportions and leave at least one eye diameter of clear space." }
-            div class="kit-grid" {
+            h2 { "Logos and marks" }
+            p { "Use the full logo when space allows and the mark alone when it does not. Keep clear space equal to the thickness of the ring on every side. Do not stretch, rotate, recolour or close the ring." }
+            div class="kit-grid kit-pairs" {
                 @for (label, file, tone) in [
-                    ("On light", "logo-light", "paper"), ("On dark", "logo-dark", "ink"),
-                    ("Elephant mark", "mark-light", "paper"), ("Reverse mark", "mark-dark", "ink")
+                    ("Logo on light", "logo-light", "paper"), ("Logo on dark", "logo-dark", "ink"),
+                    ("Mark on light", "mark-light", "paper"), ("Mark on dark", "mark-dark", "ink")
                 ] {
                     div {
                         div class={ "kit-frame " (tone) } {
@@ -159,6 +160,18 @@ pub fn media_kit(state: &crate::AppState) -> Markup {
                 }
             }
             p { "The ZIP also includes black and white versions, a favicon and five app icon sizes." }
+            h2 { "Colours" }
+            p { "Ink and paper carry the page. Mint and emerald are the brand. Amber is reserved for anything that expires." }
+            div class="swatches" {
+                @for (name, hex, class) in [
+                    ("Ink", "#0C1512", "sw-ink"), ("Paper", "#FBFBF8", "sw-paper"), ("Mint", "#5AF2C2", "sw-mint"),
+                    ("Emerald", "#0A7A5E", "sw-emerald"), ("Amber", "#F3C04B", "sw-amber")
+                ] {
+                    div class="swatch" { i class=(class) {} span { strong { (name) } br; (hex) } }
+                }
+            }
+            h2 { "Type" }
+            p { "Schibsted Grotesk for headings and text, JetBrains Mono for code and labels. Both are open source under the SIL Open Font License." }
             h2 { "Social images" }
             div class="kit-grid" {
                 @for (label, file) in [

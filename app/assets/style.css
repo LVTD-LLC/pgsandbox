@@ -490,10 +490,15 @@ progress.life-bar::-moz-progress-bar { background: var(--amber-fill); border-rad
 .kit-frame.paper { background: var(--kit-paper); }
 .kit-frame.ink { background: var(--kit-ink); }
 .kit-grid a { color: var(--accent); }
+@media (min-width: 720px) { .kit-pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 20px 0; }
 .swatch { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); font-family: var(--mono); font-size: 12px; }
 .swatch i { display: block; height: 64px; }
 .swatch span { display: block; padding: 10px 12px; }
+.sw-ink { background: #0c1512; } .sw-paper { background: #fbfbf8; border-bottom: 1px solid var(--border); } .sw-mint { background: #5af2c2; } .sw-emerald { background: #0a7a5e; } .sw-amber { background: #f3c04b; }
+.kit h1 { margin-top: 14px; font-size: clamp(32px, 4.4vw, 44px); letter-spacing: -0.035em; }
+.kit .lede { margin-bottom: 24px; }
+.kit > p { max-width: 68ch; color: var(--fg-muted); }
 
 /* Small screens */
 @media (max-width: 960px) {

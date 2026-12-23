@@ -2,6 +2,7 @@
 
 ## 2026-12-23
 
+- Replace the brand mark with a database inside a countdown ring and regenerate everything from it: inline logo, favicon, app icons, logos for light and dark, link-preview and social images, per-page cards and the downloadable media kit. The media kit page now lists the colours and typefaces.
 - Redesign the whole site around the hosted product: a new design system (paper and ink surfaces, Schibsted Grotesk and JetBrains Mono, an amber lifetime bar for anything that expires), a rewritten landing page with an inline waitlist form, and a sidebar frame for signed-in pages.
 - Add the product pages: Databases (start, watch time left, delete, one-time password), Templates (build from SQL, delete) and Connect (MCP, API key and CLI setup). They run the same operations as the API and MCP tools.
 - Rewrite the docs for the hosted service and retire the self-hosting guide (old links redirect). The contact address is now rasul@pgsandbox.dev.
