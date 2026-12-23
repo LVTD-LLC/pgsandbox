@@ -1,6 +1,6 @@
 # Kamal deployment: GitHub Actions → GHCR → prod-1 (Proxmox VM on pve-lab).
 #
-# CI (.github/workflows/deploy.yml) builds and pushes the image, then runs
+# CI (.github/workflows/ci.yml) builds and pushes the image, then runs
 # `kamal deploy --skip-push --version=<sha>`. Secrets come from the
 # environment via .kamal/secrets; nothing secret lives in this file.
 #
