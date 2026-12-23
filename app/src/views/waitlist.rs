@@ -10,12 +10,11 @@ pub fn form(email: &str, use_case: &str, error: Option<&str>, turnstile: Option<
     html! {
         section class="wait" {
             div {
-                p class="eyebrow" { "Private beta" }
                 h1 { "Ask for access to PGSandbox." }
-                p class="lede" { "Temporary Postgres databases for coding agents and CI. Capacity is limited during the beta, so we add accounts a few at a time." }
+                p class="lede" { "Throwaway Postgres databases for CI and coding agents. We have limited capacity right now, so we are adding accounts a few at a time. 7-day free trial, then $9.99 a month." }
                 ol class="wait-steps" {
                     li { div { b { "You ask" } " " span { "Leave your email and, if you like, a line about what you would run against it." } } }
-                    li { div { b { "A person replies" } " " span { "Every request is read by a human, and the answer comes from a real inbox you can write back to." } } }
+                    li { div { b { "A person replies" } " " span { "Someone here reads your request and writes back from an address you can reply to." } } }
                     li { div { b { "You get an invitation" } " " span { "A private link creates your account. From there you can start a database in the dashboard, from CI or from your agent." } } }
                 }
             }
@@ -33,7 +32,7 @@ pub fn form(email: &str, use_case: &str, error: Option<&str>, turnstile: Option<
                         span class="hint" { "Optional. It helps us set the right limits for you." }
                     }
                     @if let Some(site_key) = turnstile {
-                        div class="cf-turnstile" data-sitekey=(site_key) data-action="waitlist" data-theme="auto" data-size="flexible" {}
+                        div class="bot-check" data-sitekey=(site_key) data-action="waitlist" {}
                     }
                     button class="btn btn-primary btn-block" type="submit" { "Request access" }
                 }
@@ -48,7 +47,6 @@ pub fn joined(email: &str) -> Markup {
         section class="page auth-page" {
             div class="auth-card" {
                 header class="auth-head" {
-                    p class="eyebrow" { "Request received" }
                     h1 { "You're on the list." }
                     p class="muted" { "We saved " strong { (email) } ". A person reads every request and replies from a real inbox. Your invitation will arrive at this address." }
                 }

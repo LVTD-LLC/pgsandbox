@@ -2,6 +2,10 @@
 
 ## 2026-12-23
 
+- Support PostgreSQL 13, 14 and 15 alongside 16 to 18 in the hosted worker, the API, the MCP tools, the dashboard and the runner's CI checks. The worker now sets SCRAM password hashing explicitly, which PostgreSQL 13 needs.
+- Simplify the landing page: a plainer headline, six concrete situations where a throwaway database helps, pricing (7-day free trial, then $9.99 a month), and a note that the code is MIT licensed and can be self-hosted. Remove decorative labels and the statistics strip.
+- Show the Cloudflare check on the waitlist forms only after someone starts typing, and load its script only then.
+- Add a copyable setup prompt to the Connect page so an agent can configure the MCP server and build a first template by itself.
 - Replace the brand mark with a database inside a countdown ring and regenerate everything from it: inline logo, favicon, app icons, logos for light and dark, link-preview and social images, per-page cards and the downloadable media kit. The media kit page now lists the colours and typefaces.
 - Redesign the whole site around the hosted product: a new design system (paper and ink surfaces, Schibsted Grotesk and JetBrains Mono, an amber lifetime bar for anything that expires), a rewritten landing page with an inline waitlist form, and a sidebar frame for signed-in pages.
 - Add the product pages: Databases (start, watch time left, delete, one-time password), Templates (build from SQL, delete) and Connect (MCP, API key and CLI setup). They run the same operations as the API and MCP tools.

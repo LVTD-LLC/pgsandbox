@@ -86,6 +86,7 @@ app/                 The product. Edit freely.
     legal.rs           /terms and /privacy; owner fills COMPANY, CONTACT_EMAIL, GOVERNING_LAW, UPDATED.
                        Third-party services are listed per enabled feature; keep that in sync.
   src/assets.rs        embedded /assets/* with immutable caching
+  assets/bot-check.js  shows the Turnstile check on waitlist forms once someone types; copy.js powers copy buttons
   assets/              style.css, fonts/ (two self-hosted variable fonts), logo.svg (inlined in the navbar), favicon.svg, og-image.png (embedded, content-hashed URLs)
   og-image/            build.cjs source for assets/og-image.png, the link-preview image
   tests/app.rs         end-to-end tests through the router, real Postgres

@@ -139,7 +139,7 @@ pub fn tools() -> Vec<Value> {
                 "type": "object", "additionalProperties": false,
                 "properties": {
                     "template": { "type": "string", "pattern": NAME_PATTERN, "description": "Name of a template from list_templates to copy. Omit for an empty database." },
-                    "version": { "type": "integer", "enum": [16, 17, 18], "description": "PostgreSQL major version for an empty database. Default 16." },
+                    "version": { "type": "integer", "enum": [13, 14, 15, 16, 17, 18], "description": "PostgreSQL major version for an empty database. Default 16." },
                     "extensions": { "type": "array", "items": { "type": "string", "enum": EXTENSIONS }, "uniqueItems": true, "description": "Extensions to create in an empty database." },
                     "ttl_seconds": { "type": "integer", "minimum": 1, "maximum": 10800, "description": "Lifetime in seconds. Default and maximum 10800 (three hours). Prefer the shortest that covers the run." },
                 },
@@ -172,7 +172,7 @@ pub fn tools() -> Vec<Value> {
                 "properties": {
                     "name": { "type": "string", "pattern": NAME_PATTERN, "description": "A new name: a lowercase letter, then lowercase letters, digits, hyphens or underscores, up to 48 characters." },
                     "sql": { "type": "string", "description": "Plain SQL to run. The whole request must stay under 1 MiB." },
-                    "version": { "type": "integer", "enum": [16, 17, 18], "description": "PostgreSQL major version. Default 16." },
+                    "version": { "type": "integer", "enum": [13, 14, 15, 16, 17, 18], "description": "PostgreSQL major version. Default 16." },
                     "extensions": { "type": "array", "items": { "type": "string", "enum": EXTENSIONS }, "uniqueItems": true, "description": "Extensions to create before the SQL runs." },
                 },
             }),

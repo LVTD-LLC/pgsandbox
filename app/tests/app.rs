@@ -2648,8 +2648,11 @@ async fn marketing_pages_negotiate_markdown(pool: PgPool) {
     }
     let (_, _, body) =
         send(&router, Request::get("/").header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap()).await;
-    assert!(body.contains("Give every agent run"));
-    assert!(body.contains("Beta limits") && body.contains("citext"), "agents read the limits as text");
+    assert!(body.contains("A throwaway Postgres database for every test run."));
+    assert!(
+        body.contains("## Limits") && body.contains("citext") && body.contains("$9.99"),
+        "agents read limits and price as text"
+    );
     assert!(body.contains("/sign-up"), "the call to action survives the conversion");
     for path in ["/healthz", "/sitemap.xml"] {
         let (status, headers, _) =

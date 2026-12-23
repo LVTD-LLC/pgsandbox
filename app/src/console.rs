@@ -18,6 +18,8 @@ pub const MAX_TEMPLATES: usize = 5;
 pub const MAX_TTL: i64 = 10800;
 /// Largest SQL the web form accepts; the request body limit is 64 KiB. Bigger files go through the API.
 pub const WEB_SQL_MAX: usize = 48 * 1024;
+/// PostgreSQL majors the worker has images for; 16 is the default.
+pub const VERSIONS: [u8; 6] = [13, 14, 15, 16, 17, 18];
 pub const EXTENSIONS: [&str; 6] = ["pgcrypto", "uuid-ossp", "hstore", "citext", "pg_trgm", "btree_gist"];
 
 pub struct Sandbox {
@@ -304,7 +306,10 @@ pub async fn templates_submit(
 
 pub async fn connect(State(state): State<SharedState>, CurrentUser(user): CurrentUser) -> Result<Response, AppError> {
     let keys = crate::api_keys::list_for_user(&state.pool, user.id).await?.len();
-    let body = views::console::connect(state.cfg.site_url.trim_end_matches('/'), keys);
+    let body = maud::html! {
+        (views::console::connect(state.cfg.site_url.trim_end_matches('/'), keys))
+        script defer src=(state.asset_url("copy.js")) {}
+    };
     Ok(html(
         StatusCode::OK,
         views::layout(&state, Page { title: "Connect", path: "/connect", user: Some(&user), body }),

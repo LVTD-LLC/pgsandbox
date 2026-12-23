@@ -34,7 +34,7 @@ jq -n --rawfile sql fixtures.sql '{name:"orders-v1",version:17,extensions:["pgcr
 
 ## API contract
 
-Send JSON to POST /api/v1/sandboxes. Use an empty object for PostgreSQL 16, specify version 16, 17 or 18 and an extensions array, or specify a template name in the template field. Set ttl_seconds from 1 to 10800 (default 10800). The response contains id, expires_at (Unix seconds), version, user, database, a one-time password and connect_path. Never log the response. Connect with a bearer-authenticated WebSocket at that path and send raw PostgreSQL bytes in binary frames, using SCRAM authentication inside the encrypted tunnel.
+Send JSON to POST /api/v1/sandboxes. Use an empty object for PostgreSQL 16, specify a version from 13 to 18 and an extensions array, or specify a template name in the template field. Set ttl_seconds from 1 to 10800 (default 10800). The response contains id, expires_at (Unix seconds), version, user, database, a one-time password and connect_path. Never log the response. Connect with a bearer-authenticated WebSocket at that path and send raw PostgreSQL bytes in binary frames, using SCRAM authentication inside the encrypted tunnel.
 
 GET /api/v1/sandboxes and GET /api/v1/templates list your resources. DELETE /api/v1/sandboxes/{id} and DELETE /api/v1/templates/{name} remove them. Names start with a lowercase letter followed by lowercase letters, digits, underscores or hyphens, up to 48 characters.
 

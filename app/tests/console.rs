@@ -185,6 +185,10 @@ async fn pages_stay_usable_when_the_database_service_is_unreachable(pool: PgPool
     // Connect needs no worker: it names this site's MCP address and counts keys.
     let (_, _, page) = send(&app, get("/connect", Some(&ann))).await;
     assert!(page.contains("pgsandbox http://test.local/mcp") && page.contains("You have no API keys yet."));
+    // The prompt an agent can follow on its own names this site and never asks for a key.
+    let prompt = page.split("id=\"agent-prompt\">").nth(1).unwrap().split("</pre>").next().unwrap();
+    assert!(prompt.contains("http://test.local/mcp") && prompt.contains("Do not ask me for an API key"));
+    assert!(page.contains("data-copy=\"agent-prompt\"") && page.contains("/assets/copy.js"));
     app::api_keys::create(&pool, user.id, "ci").await.unwrap();
     assert!(send(&app, get("/connect", Some(&ann))).await.2.contains("You have 1 API key."));
 }
@@ -211,8 +215,9 @@ async fn the_landing_page_asks_for_the_right_thing_in_each_sign_up_mode(pool: Pg
     let (_, _, home) = send(&open, get("/", None)).await;
     assert!(home.contains("href=\"/sign-up\"") && !home.contains("action=\"/waitlist\""));
     // Limits on the page are the ones the product enforces.
-    for fact in ["3 h", "16, 17, 18", "320 MiB", "pg_trgm"] {
+    for fact in ["3 hours", "13, 14, 15, 16, 17, 18", "320 MiB", "pg_trgm", "$9.99", "7-day free trial", "MIT"] {
         assert!(home.contains(fact), "{fact}");
     }
     assert_eq!((app::console::MAX_SANDBOXES, app::console::MAX_TEMPLATES, app::console::MAX_TTL), (3, 5, 10800));
+    assert_eq!(app::console::VERSIONS, [13, 14, 15, 16, 17, 18]);
 }

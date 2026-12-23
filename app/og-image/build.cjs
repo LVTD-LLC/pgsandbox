@@ -96,10 +96,10 @@ async function build() {
     rect(1200, 630, ink) +
       mark(812, 150, 330, mint) +
       logo(64, 56, 58, mint, snow)[0] +
-      type("Give every agent run", 64, 290, 72, snow) +
-      type("its own Postgres.", 64, 374, 72, mint) +
+      type("A throwaway Postgres", 64, 290, 72, snow) +
+      type("for every test run.", 64, 374, 72, mint) +
       lifetime(64, 438, 520, 10, 0.62) +
-      code("deletes itself within three hours", 64, 492, 23, fog) +
+      code("for CI and coding agents", 64, 492, 23, fog) +
       code("pgsandbox.dev", 64, 572, 26, snow),
   );
   art.square = svg(
@@ -108,8 +108,8 @@ async function build() {
     rect(1080, 1080, ink) +
       logo(80, 72, 62, mint, snow)[0] +
       mark(330, 230, 420, mint) +
-      type("Give every agent run", 80, 808, 92, snow) +
-      type("its own Postgres.", 80, 910, 92, mint) +
+      type("A throwaway Postgres", 80, 808, 92, snow) +
+      type("for every test run.", 80, 910, 92, mint) +
       lifetime(80, 962, 560, 10, 0.62) +
       code("pgsandbox.dev", 80, 1022, 26, fog),
   );
@@ -128,7 +128,7 @@ async function build() {
       rect(w, h, ink) +
         mark(w * 0.86 - n, h * 0.5 - n * 0.5, n, mint) +
         logo(left, top, size, mint, snow)[0] +
-        type("Temporary Postgres for coding agents and CI", left, top + size * 1.75, w * 0.021, snow, 560, -0.02) +
+        type("Throwaway Postgres for CI and coding agents", left, top + size * 1.75, w * 0.021, snow, 560, -0.02) +
         lifetime(left, top + size * 2.2, w * 0.3, Math.max(6, h * 0.014), 0.62),
     );
   }
@@ -141,7 +141,7 @@ async function build() {
   }
   files["README.txt"] = Buffer.from(
     "PGSandbox | https://pgsandbox.dev\n" +
-      "Temporary Postgres for coding agents and CI.\n\n" +
+      "Throwaway Postgres databases for CI and coding agents.\n\n" +
       "The mark is a database inside a countdown ring: every database deletes itself.\n" +
       "Use logo-light on light backgrounds and logo-dark on dark backgrounds.\n" +
       "Keep clear space equal to the thickness of the ring on every side.\n" +

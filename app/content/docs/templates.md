@@ -8,7 +8,7 @@ order = 2
 
 ## What a template is
 
-A template is the result of running your SQL once in an empty PostgreSQL 16, 17 or 18. It is saved under a name on your account. Each database you start from it begins with exactly that schema and those rows, so one run can never see what another left behind.
+A template is the result of running your SQL once in an empty PostgreSQL server, any major version from 13 to 18. It is saved under a name on your account. Each database you start from it begins with exactly that schema and those rows, so one run can never see what another left behind.
 
 ## Build one
 
