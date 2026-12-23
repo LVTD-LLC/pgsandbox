@@ -16,7 +16,7 @@ og = ["dep:tiny-skia", "dep:skrifa", "dep:harfrust"]
 
 [dependencies]
 # HTML parsing and Markdown serialization happen only during public-route setup.
-htmd = "0.7.0"
+htmd = "0.8.0"
 anyhow.workspace = true
 axum.workspace = true
 sqlx.workspace = true
