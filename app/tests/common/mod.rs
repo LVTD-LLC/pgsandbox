@@ -1,4 +1,6 @@
 #![allow(dead_code)]
+#[cfg(feature = "api")]
+pub mod worker;
 #[cfg(feature = "auth")]
 use pgsandbox as app;
 

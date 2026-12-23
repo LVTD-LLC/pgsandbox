@@ -41,27 +41,33 @@ fn email_link() -> Markup {
 pub fn about() -> Markup {
     html! {
         section class="page legal" {
-            h1 { "About " (SITE_NAME) }
+            p class="eyebrow" { "About" }
+            h1 { "Why " (SITE_NAME) " exists" }
             div class="prose" {
-                p { (super::SITE_DESCRIPTION) }
+                p {
+                    "Coding agents and CI jobs need a real PostgreSQL database to test against, and the one they usually get is shared. "
+                    "It carries rows from the last run, it can be broken by the next one, and its password sits in more places every week."
+                }
+                p {
+                    (SITE_NAME) " gives each run its own database instead. You describe the schema and seed data once as a template; "
+                    "every run starts from an identical copy and the copy deletes itself within three hours."
+                }
                 h2 { "Who we are" }
                 p {
                     (SITE_NAME) " is built and run by " (FOUNDER) " at " (COMPANY) ", based in " (LOCATION) ". "
-                    "We build tools for developers working with PostgreSQL."
-                }
-                h2 { "Why it exists" }
-                p {
-                    "Replaying the same migrations for every test job takes time. PGSandbox copies a prepared database instead."
+                    "We build tools for developers who work with PostgreSQL and with coding agents."
                 }
                 h2 { "Who it is for" }
                 p {
-                    "Use it for short-lived tests, not for durable production data."
+                    "Teams that run tests in CI and people who let coding agents write and run SQL. "
+                    "It is for short-lived test data. It is not a place for production or customer data."
                 }
                 h2 { "How we work" }
                 ul {
                     @if cfg!(feature = "stripe") {
                         li { "Clear pricing: cancel any time from the billing page, and email us about refunds." }
                     }
+                    li { "Limits are published, not discovered. The current ones are on the " a href="/#limits" { "home page" } "." }
                     @if cfg!(feature = "auth") {
                         li { "Your account is yours: change your details or delete your account from settings whenever you like." }
                     }
@@ -78,6 +84,7 @@ pub fn about() -> Markup {
 pub fn contact() -> Markup {
     html! {
         section class="page legal" {
+            p class="eyebrow" { "Contact" }
             h1 { "Contact " (SITE_NAME) }
             div class="prose" {
                 p {

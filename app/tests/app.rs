@@ -584,7 +584,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
     assert!(!index.contains("docs-card"));
     let sections: Vec<_> =
         index.split("class=\"docs-nav-heading\">").skip(1).map(|part| part.split("</h2>").next().unwrap()).collect();
-    assert_eq!(sections, ["Getting started", "Features", "Deployment", "Developer tools"]);
+    assert_eq!(sections, ["Getting started", "Features", "Developer tools"]);
     assert_eq!(index.matches("aria-current=\"page\"").count(), 1);
     for accept in ["text/html", "text/markdown"] {
         let req = Request::get("/docs/welcome").header(header::ACCEPT, accept).body(Body::empty()).unwrap();
@@ -593,8 +593,9 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
         assert_eq!(headers[header::LOCATION], "/docs");
     }
     let (_, _, getting_started) = send(&app, get("/docs/getting-started", None)).await;
-    for path in ["/sign-up", "/sign-in", "/dashboard"] {
-        assert!(getting_started.contains(&format!("href=\"{path}\"")));
+    assert!(getting_started.contains("href=\"/settings#api-keys\""));
+    for path in ["/waitlist", "/settings"] {
+        assert!(getting_started.contains(&format!("href=\"{path}")), "{path}");
         // The guide describes accounts either way; the routes exist only with `auth`.
         assert_eq!(send(&app, get(path, None)).await.0 != StatusCode::NOT_FOUND, cfg!(feature = "auth"), "{path}");
     }
@@ -632,8 +633,10 @@ async fn legacy_site_paths_redirect_to_current_pages(pool: PgPool) {
         ("/docs/", "/docs"),
         ("/docs/install", "/docs/getting-started"),
         ("/docs/install/", "/docs/getting-started"),
-        ("/docs/homebrew/", "/docs/self-hosting"),
-        ("/docs/architecture/", "/docs/self-hosting"),
+        ("/docs/homebrew/", "/docs/getting-started"),
+        ("/docs/architecture/", "/docs/getting-started"),
+        ("/docs/self-hosting", "/docs/getting-started"),
+        ("/docs/self-hosting/", "/docs/getting-started"),
         ("/docs/mcp-tools/", "/docs/mcp"),
         ("/docs/agent-workflows/", "/docs/mcp"),
         ("/docs/getting-started/", "/docs/getting-started"),
@@ -1185,13 +1188,22 @@ async fn settings_deletion_blocks_pending_checkouts_and_nonterminal_subscription
 async fn account_navigation_and_appearance_match_enabled_features(pool: PgPool) {
     let (_, cookie) = settings_user(&pool, "owner@example.com").await;
     let app = app(pool);
+    // Signed-in product pages put navigation and the account menu in a sidebar.
     let (_, _, dashboard) = send(&app, get("/dashboard", Some(&cookie))).await;
-    let header = dashboard.split("<header").nth(1).unwrap().split("</header>").next().unwrap();
-    assert!(header.contains("href=\"/dashboard\" aria-current=\"page\""));
-    assert!(header.contains("Account menu") && header.contains("owner@example.com"));
-    assert!(header.contains("href=\"/settings\"") && header.contains("action=\"/sign-out\""));
+    let sidebar = dashboard.split("<aside").nth(1).unwrap().split("</aside>").next().unwrap();
+    assert!(sidebar.contains("href=\"/dashboard\" aria-current=\"page\""));
+    assert!(sidebar.contains("Account menu") && sidebar.contains("owner@example.com"));
+    assert!(sidebar.contains("href=\"/settings\"") && sidebar.contains("action=\"/sign-out\""));
+    assert_eq!(sidebar.contains("href=\"/docs\""), cfg!(feature = "docs"));
+    assert_eq!(sidebar.contains("href=\"/templates\"") && sidebar.contains("href=\"/connect\""), cfg!(feature = "api"));
+    assert!(!dashboard.contains("<header class=\"site-header"), "the product frame has no marketing header");
+    // Public pages keep the marketing header, with a way back to the dashboard.
+    let (_, _, home) = send(&app, get("/", Some(&cookie))).await;
+    let header = home.split("<header").nth(1).unwrap().split("</header>").next().unwrap();
+    assert!(header.contains("href=\"/dashboard\"") && header.contains("Account menu"));
     assert_eq!(header.contains("href=\"/docs\""), cfg!(feature = "docs"));
     assert_eq!(header.contains("href=\"/blog\""), cfg!(feature = "blog"));
+    assert!(!home.contains("<aside class=\"app-side\""));
     let (_, _, settings) = send(&app, get("/settings", Some(&cookie))).await;
     assert!(settings.contains("href=\"/settings\" aria-current=\"page\""));
     for choice in ["light", "dark", "system"] {
@@ -1508,7 +1520,10 @@ async fn admin_link_is_only_in_the_account_dropdown_and_tracks_live_role(pool: P
         let (_, _, body) = send(&app, get(path, Some(&cookie))).await;
         let dropdown = body.split("class=\"account-dropdown\"").nth(1).unwrap().split("</details>").next().unwrap();
         assert!(dropdown.contains("href=\"/admin\""), "{path}");
-        assert_eq!(body.matches("href=\"/admin\"").count(), 1, "{path}");
+        // Product pages also list Admin in the sidebar; public pages only in the dropdown.
+        let in_sidebar = body.contains("<aside class=\"app-side\"");
+        assert_eq!(in_sidebar, matches!(path, "/dashboard" | "/settings" | "/admin"), "{path}");
+        assert_eq!(body.matches("href=\"/admin\"").count(), if in_sidebar { 2 } else { 1 }, "{path}");
         assert!(dropdown.contains("Admin panel"));
         if path == "/admin" {
             assert!(dropdown.contains("href=\"/admin\" aria-current=\"page\""));
@@ -2633,8 +2648,9 @@ async fn marketing_pages_negotiate_markdown(pool: PgPool) {
     }
     let (_, _, body) =
         send(&router, Request::get("/").header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap()).await;
-    assert!(body.contains("A fresh Postgres"));
-    assert!(body.contains("https://github.com/LVTD-LLC/pgsandbox"));
+    assert!(body.contains("Give every agent run"));
+    assert!(body.contains("Beta limits") && body.contains("citext"), "agents read the limits as text");
+    assert!(body.contains("/sign-up"), "the call to action survives the conversion");
     for path in ["/healthz", "/sitemap.xml"] {
         let (status, headers, _) =
             send(&router, Request::get(path).header(header::ACCEPT, "text/markdown").body(Body::empty()).unwrap())

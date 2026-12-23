@@ -2,6 +2,9 @@
 
 ## 2026-12-23
 
+- Redesign the whole site around the hosted product: a new design system (paper and ink surfaces, Schibsted Grotesk and JetBrains Mono, an amber lifetime bar for anything that expires), a rewritten landing page with an inline waitlist form, and a sidebar frame for signed-in pages.
+- Add the product pages: Databases (start, watch time left, delete, one-time password), Templates (build from SQL, delete) and Connect (MCP, API key and CLI setup). They run the same operations as the API and MCP tools.
+- Rewrite the docs for the hosted service and retire the self-hosting guide (old links redirect). The contact address is now rasul@pgsandbox.dev.
 - Give agents the whole product over MCP: tools to build templates, start, list and delete databases, rename the account, list and revoke API keys, list and disconnect OAuth apps, and (for admins) read the waitlist and send invitations. Each tool shares its implementation with a JSON API endpoint; new endpoints cover the profile name, keys, connected apps and the waitlist. Neither door can create keys or change sign-in settings.
 - Replace open sign-up with a waitlist: /waitlist stores each request, emails the owner with the applicant as Reply-To and posts the same notice through Apprise. Admins send invitations from /admin; an invitation link creates the account for the invited address only. `SIGNUP_MODE=open` restores open sign-up.
 - Bind the main deploy job directly to the production environment and check credentials before building.

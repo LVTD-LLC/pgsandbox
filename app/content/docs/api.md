@@ -1,7 +1,7 @@
 +++
-title = "Hosted databases"
+title = "API"
 slug = "api"
-description = "Create hosted Postgres databases for CI jobs and agents."
+description = "Start, list and delete temporary Postgres databases from CI jobs and scripts."
 section = "developer-tools"
 order = 5
 +++
@@ -12,7 +12,7 @@ Create a key in [Settings](/settings) and store it as a CI secret. Send it as a 
 
 ## Run a test
 
-Install uv and check out the [open-source runner](https://github.com/LVTD-LLC/pgsandbox). Set PGSANDBOX_API_KEY in your CI secret store. From the runner directory:
+Install uv and download the `pg-cloud` wrapper from the [repository](https://github.com/LVTD-LLC/pgsandbox). Set PGSANDBOX_API_KEY in your CI secret store, then:
 
 ```bash
 ./pg-cloud -- psql -c 'select version()'

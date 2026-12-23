@@ -206,7 +206,7 @@ mod tests {
     fn embedded_docs_are_valid() {
         let docs = Docs::load().unwrap();
         assert_eq!(docs.welcome.path, "/docs");
-        for slug in ["templates", "expiry", "self-hosting", "api", "mcp"] {
+        for slug in ["getting-started", "templates", "expiry", "api", "mcp"] {
             assert!(docs.pages.iter().any(|page| page.slug == slug), "missing option guide: {slug}");
         }
         let paths: HashSet<_> = docs.pages.iter().map(|page| page.path.as_str()).chain(["/docs"]).collect();

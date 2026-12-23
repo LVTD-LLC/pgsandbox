@@ -3,9 +3,11 @@
 use crate::AppError;
 use crate::views::{self, Page};
 use crate::{SharedState, assets, errors};
-#[cfg(feature = "auth")]
-use app_auth::{CurrentUser, sessions, users};
+#[cfg(any(all(feature = "auth", not(feature = "api")), feature = "stripe"))]
+use app_auth::CurrentUser;
 use app_auth::{MaybeUser, User};
+#[cfg(feature = "auth")]
+use app_auth::{sessions, users};
 use app_core::http::{same_origin_guard, security_headers};
 use axum::Router;
 use axum::extract::State;
@@ -94,7 +96,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/passkeys/register", post(crate::passkeys::register))
         .route("/passkeys/sign-in/options", post(crate::passkeys::sign_in_options))
         .route("/passkeys/sign-in", post(crate::passkeys::sign_in))
-        .route("/dashboard", get(dashboard))
+        .route("/dashboard", dashboard_routes())
         .route("/admin", get(crate::admin::page))
         .route("/settings", get(crate::settings::page).post(crate::settings::submit))
         .route(
@@ -111,6 +113,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/billing/portal", post(billing_portal));
     #[cfg(feature = "api")]
     let router = router
+        .route("/templates", get(crate::console::templates_get).post(crate::console::templates_submit))
+        .route("/connect", get(crate::console::connect))
         .route(crate::api::OPENAPI_PATH, get(crate::api::openapi_json))
         .nest(crate::api::BASE_PATH, crate::api::router())
         // The consent page is a browser form, so it stays behind the same-origin guard.
@@ -216,16 +220,27 @@ fn public_page(
 // ---------------------------------------------------------------------------
 
 fn home(state: &SharedState, user: Option<&User>) -> Markup {
+    use views::pages::Join;
     #[cfg(feature = "auth")]
-    let sign_up = if state.waitlist.invite_only {
-        (crate::waitlist::PATH, "Join the waitlist")
-    } else {
-        ("/sign-up", "Create an account")
-    };
+    let turnstile = state.turnstile.as_ref().map(crate::turnstile::Client::site_key);
+    #[cfg(feature = "auth")]
+    let join = if state.waitlist.invite_only { Join::Waitlist { turnstile } } else { Join::SignUp };
     #[cfg(not(feature = "auth"))]
-    let sign_up = ("", "");
-    let page = Page { title: views::HOME_TITLE, path: "/", user, body: views::pages::home(sign_up) };
-    views::layout(state, page)
+    let join = Join::Contact;
+    let body = maud::html! {
+        (views::pages::home(&join))
+        @if let Join::Waitlist { turnstile: Some(_) } = join { script async defer src=(turnstile_script()) {} }
+    };
+    views::layout(state, Page { title: views::HOME_TITLE, path: "/", user, body })
+}
+
+#[cfg(feature = "auth")]
+fn turnstile_script() -> &'static str {
+    crate::turnstile::SCRIPT
+}
+#[cfg(not(feature = "auth"))]
+fn turnstile_script() -> &'static str {
+    ""
 }
 
 fn about(state: &SharedState, user: Option<&User>) -> Markup {
@@ -260,16 +275,20 @@ fn privacy(state: &SharedState, user: Option<&User>) -> Markup {
     views::layout(state, page)
 }
 
-#[cfg(feature = "auth")]
+/// The product pages need the hosted-database API; without it the dashboard is the account summary.
+#[cfg(feature = "api")]
+fn dashboard_routes() -> axum::routing::MethodRouter<SharedState> {
+    get(crate::console::dashboard).post(crate::console::dashboard_submit)
+}
+#[cfg(all(feature = "auth", not(feature = "api")))]
+fn dashboard_routes() -> axum::routing::MethodRouter<SharedState> {
+    get(dashboard)
+}
+
+#[cfg(all(feature = "auth", not(feature = "api")))]
 async fn dashboard(State(state): State<SharedState>, CurrentUser(user): CurrentUser, headers: HeaderMap) -> Response {
     #[cfg(feature = "posthog")]
     crate::analytics::record_user(&user);
-    // Every sign-in path lands here; an interrupted OAuth consent resumes first.
-    #[cfg(feature = "api")]
-    if let Some(resume) = crate::oauth_server::resume(&headers, state.cfg.secure_cookies()) {
-        return resume;
-    }
-    #[cfg(not(feature = "api"))]
     let _ = headers;
     let page = Page { title: "Dashboard", path: "/dashboard", user: Some(&user), body: views::pages::dashboard(&user) };
     html(StatusCode::OK, views::layout(&state, page))
@@ -782,10 +801,11 @@ fn docs_index(state: &SharedState, user: Option<&User>) -> Markup {
 const CHANGELOG_URL: &str = "https://github.com/LVTD-LLC/pgsandbox/blob/main/CHANGELOG.md";
 
 #[cfg(feature = "docs")]
-const LEGACY_DOCS: [(&str, &str); 5] = [
+const LEGACY_DOCS: [(&str, &str); 6] = [
     ("install", "/docs/getting-started"),
-    ("homebrew", "/docs/self-hosting"),
-    ("architecture", "/docs/self-hosting"),
+    ("homebrew", "/docs/getting-started"),
+    ("architecture", "/docs/getting-started"),
+    ("self-hosting", "/docs/getting-started"),
     ("mcp-tools", "/docs/mcp"),
     ("agent-workflows", "/docs/mcp"),
 ];

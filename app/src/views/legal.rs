@@ -7,7 +7,7 @@ use maud::{Markup, html};
 /// The legal entity that operates the app. Defaults to the product name.
 pub const COMPANY: &str = "LVTD, LLC";
 /// Where people send legal, privacy and refund requests.
-pub const CONTACT_EMAIL: &str = "rasul@lvtd.dev";
+pub const CONTACT_EMAIL: &str = "rasul@pgsandbox.dev";
 
 /// Change whenever the substance of either page changes.
 pub const UPDATED: &str = "2026-12-17";
