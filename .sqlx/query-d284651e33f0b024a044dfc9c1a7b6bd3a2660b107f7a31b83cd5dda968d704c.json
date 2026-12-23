@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sandbox_counts (day, created) VALUES ((now() AT TIME ZONE 'UTC')::date, 1)\n         ON CONFLICT (day) DO UPDATE SET created = sandbox_counts.created + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d284651e33f0b024a044dfc9c1a7b6bd3a2660b107f7a31b83cd5dda968d704c"
+}

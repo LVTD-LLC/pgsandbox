@@ -1,0 +1,54 @@
+name: Checks
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # One job: hosted minutes are billed per job, each rounded up to a whole minute.
+  all:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: pgsandbox
+          POSTGRES_DB: pgsandbox
+        ports: ["5432:5432"]
+        # Every test creates, migrates and drops its own database, so the data
+        # directory lives in memory: nothing in CI needs it to survive.
+        options: >-
+          --tmpfs /var/lib/postgresql
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 1s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:pgsandbox@localhost:5432/pgsandbox
+      SQLX_OFFLINE: "true"
+      CARGO_TERM_COLOR: always
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+      # Installs the compiler rust-toolchain.toml names, so the build cache
+      # (keyed by compiler version) survives new Rust releases.
+      - run: rustup toolchain install
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: selected-features-v1
+          # Pull requests only read: their own cache is invisible to other pull
+          # requests and can evict the main entry everyone restores from.
+          save-if: ${{ github.event_name != 'pull_request' }}
+      - run: cargo deny check
+      # Compile the checked-in SQL metadata and test the actual selected defaults.
+      # SQLx tests apply migrations to their disposable databases themselves.
+      - run: bash scripts/check-fast.sh
+      - run: cargo test --locked --workspace

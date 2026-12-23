@@ -1,8 +1,28 @@
 # Changelog
 
+## 2026-12-23
+
+- Combine the runner, hosted CLI, worker and web application. Require PostgreSQL 16–18 runner checks before deployment.
+
+- Rewrite the database migration testing guide for the current runner: eight migrations tested on empty and populated tables, a tested check script, locks and the Prisma shadow database.
+- Correct the template database guide: copying a template needs no open connections under either copy strategy.
+
+## 2026-12-22
+
+- Publish a guide to resetting a Postgres database between tests, with measured timings, a leftover-state check and a tested reset function.
+- Rewrite the PostgreSQL extensions guide for the current runner: trusted and superuser-only extensions, permission errors and a tested proof script.
+
+## 2026-12-18
+
+- Redirect the earlier site's /docs/, docs pages and /changelog to their current equivalents instead of returning 404.
+
 ## 2026-12-17
 
-- Add pg-cloud for one-command hosted test databases over an authenticated HTTPS tunnel.
-- Run CI commands against dedicated remote workers over private SSH sockets.
-- Automatically stop expired copies and release their storage, with scheduled cleanup as a fallback.
-- Build reusable PostgreSQL snapshots from SQL and fixtures, clone per test run, and expire runs after three hours by default.
+- Enable Sentry errors and sampled traces, plus PostHog pageviews and product events including successful sandbox creates.
+- Count successful hosted database creates by UTC day without storing user or sandbox identifiers.
+- Launch the elephant logo, downloadable media kit, app icons and branded social previews.
+- Provision disposable Postgres clusters from account-owned snapshots over the authenticated API and tunnel connections over HTTPS.
+- Omit embedded site metadata from article bodies; the app generates structured data.
+- Isolate the cold password verification test from concurrent login tests.
+- Publish runner and account guides.
+- Set up verified accounts, PostgreSQL guides and CI-gated Kamal delivery for PGSandbox.

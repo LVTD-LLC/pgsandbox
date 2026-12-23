@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rate_limits (bucket, window_start, expires_at)\n           SELECT b, date_bin(make_interval(secs => s), now(), TIMESTAMPTZ 'epoch'),\n                  date_bin(make_interval(secs => s), now(), TIMESTAMPTZ 'epoch') + make_interval(secs => s)\n           FROM unnest($1::text[], $2::float8[]) AS t(b, s)\n           ON CONFLICT (bucket, window_start) DO UPDATE SET hits = rate_limits.hits + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa62f348178c027c239262386e609275519ff298e14bced594086be11c3b8c49"
+}

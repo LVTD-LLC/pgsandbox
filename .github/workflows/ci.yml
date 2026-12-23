@@ -3,9 +3,19 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
   smoke:
     runs-on: ubuntu-latest
     strategy:
@@ -20,3 +30,11 @@ jobs:
             PGSANDBOX_API_KEY=fixture python3 tests/cloud.py
             bash tests/remote
             exec gosu postgres env PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin bash tests/smoke'
+
+  deploy:
+    needs: [checks, smoke]
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+      packages: write

@@ -1,0 +1,7 @@
+# The one compiler for local builds and CI; rustup installs it on first use.
+# The Dockerfile's `FROM rust:` tag names the same version: scripts/check-fast.sh
+# fails when the two differ.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

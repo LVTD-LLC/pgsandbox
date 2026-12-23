@@ -1,0 +1,12 @@
+---
+description: Rules for SQL, migrations and sqlx query metadata
+globs: migrations/**, .sqlx/**, app/src/**/*.rs, crates/**/*.rs
+alwaysApply: false
+---
+
+- All SQL goes through `sqlx::query!` or `sqlx::query_as!` so it is checked at compile time.
+- A schema change is a new file `migrations/NNNN_name.sql`. Never edit or renumber an existing migration.
+- After changing a query or a migration, run `cargo sqlx prepare --workspace` against a migrated database and commit `.sqlx/`. Never edit `.sqlx/` by hand.
+- Verify with `SQLX_OFFLINE=true cargo check --workspace --all-targets`: CI builds offline.
+- Keep SQL in the module that owns the table, not in handlers or views.
+- Scope every query for user-owned data by the signed-in user's id.

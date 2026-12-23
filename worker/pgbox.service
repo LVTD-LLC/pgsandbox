@@ -1,0 +1,18 @@
+[Unit]
+After=docker.service
+Requires=docker.service
+[Service]
+WorkingDirectory=/etc/pgbox
+ExecStart=/usr/bin/python3 worker.py
+RuntimeDirectory=pgbox
+StateDirectory=pgbox
+UMask=0077
+Restart=on-failure
+RestartSec=3
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+NoNewPrivileges=true
+MemoryMax=512M
+[Install]
+WantedBy=multi-user.target
