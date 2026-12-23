@@ -1,32 +1,284 @@
-#[cfg(feature = "auth")]
+#[cfg(all(feature = "auth", not(feature = "api")))]
 use app_auth::User;
 use maud::{Markup, html};
-#[cfg(feature = "auth")]
+#[cfg(all(feature = "auth", not(feature = "api")))]
 use time::macros::format_description;
 
-/// `sign_up` is where the secondary action leads: the waitlist while sign-up is by invitation.
-pub fn home(sign_up: (&str, &str)) -> Markup {
+/// What the landing page asks a visitor to do.
+pub enum Join<'a> {
+    /// Sign-up is by invitation: an inline form that posts an email to the
+    /// waitlist. `turnstile` is the site key when the bot check is on.
+    Waitlist { turnstile: Option<&'a str> },
+    /// Sign-up is open: a button to the form.
+    SignUp,
+    /// No accounts in this build: an email link.
+    Contact,
+}
+
+/// One line of a terminal figure: who is speaking, then the text.
+fn line(who: &str, text: &str) -> Markup {
+    html! { p { span class="who" { (format!("{who:<7}")) } (text) } }
+}
+fn reply(class: &str, text: &str) -> Markup {
+    html! { p class=(class) { "       " (text) } }
+}
+
+fn join_form(join: &Join<'_>, label: &str) -> Markup {
     html! {
-        section class="hero screen" {
-            h1 { "A fresh Postgres" br; span class="screen-title-soft" { "for every test run." } }
-            p class="lede" { "Build once from migrations and fixtures. Give each CI job or coding agent its own writable copy." }
-            div class="cta" {
-                a class="btn btn-primary btn-lg" href="https://github.com/LVTD-LLC/pgsandbox" { "Run it locally" }
-                @if cfg!(feature = "auth") {
-                    a class="btn btn-lg" href=(sign_up.0) { (sign_up.1) }
-                } @else {
-                    (contact_button())
+        @match join {
+            Join::Waitlist { turnstile } => {
+                form class="join" method="post" action="/waitlist" {
+                    div class="join-row" {
+                        label class="visually-hidden" for={ "email-" (label) } { "Work email" }
+                        input id={ "email-" (label) } type="email" name="email" required autocomplete="email" placeholder="you@company.com";
+                        button class="btn btn-primary" type="submit" { "Request access" }
+                    }
+                    @if let Some(site_key) = turnstile {
+                        // Shown only when Cloudflare wants a person to interact.
+                        div class="cf-turnstile" data-sitekey=(site_key) data-action="waitlist" data-theme="auto" data-appearance="interaction-only" {}
+                    }
+                    p class="join-note" { "Private beta. We add accounts a few at a time and reply to every request from a real inbox." }
                 }
             }
-            p { "Run locally or use the hosted API. Hosted databases expire after three hours." }
+            Join::SignUp => {
+                div class="cta" { a class="btn btn-primary btn-lg arrow" href="/sign-up" { "Create an account" } }
+            }
+            Join::Contact => { div class="cta" { (contact_button()) } }
         }
-        section class="screen" {
-            h2 class="screen-title" { "Start with known data." }
-            p class="screen-sub" { "Choose your PostgreSQL version and extensions. Apply migrations and synthetic seed data once per template." }
+    }
+}
+
+pub fn home(join: &Join<'_>) -> Markup {
+    html! {
+        section class="hero" {
+            div {
+                p class="eyebrow" { "Temporary Postgres for coding agents and CI" }
+                h1 { "Give every agent run " em { "its own Postgres." } }
+                p class="lede" {
+                    "PGSandbox starts a temporary PostgreSQL database from your schema and seed data, hands it to one test run or coding agent, and deletes it within three hours. "
+                    strong { "Nothing the agent does touches a database you care about." }
+                }
+                (join_form(join, "hero"))
+            }
+            figure class="fig" aria-label="An agent builds a template, starts a database, runs tests and deletes the database" {
+                div class="fig-bar" { span { "fig. 1 — one agent run" } b { "postgres 17" } }
+                div class="fig-body" {
+                    (line("agent", "build_template  orders-v3"))
+                    (reply("ok", "✓ snapshot saved from schema.sql + seed.sql"))
+                    (line("agent", "create_sandbox  template=orders-v3 ttl=600"))
+                    (reply("ok", "✓ database 7f3a9c2e · expires in 10:00"))
+                    (line("agent", "npm test"))
+                    (reply("dim", "  212 passed, 0 failed"))
+                    (line("agent", "delete_sandbox  7f3a9c2e"))
+                    (reply("ok", "✓ deleted · slot freed"))
+                    div class="fig-rule" {}
+                    div class="ttl" {
+                        span { "lifetime" }
+                        span class="ttl-track" { span class="ttl-fill live" {} }
+                        span class="warn" { "deletes itself" }
+                    }
+                }
+            }
         }
-        section class="screen" {
-            h2 class="screen-title" { "Keep test runs separate." }
-            p class="screen-sub" { "Each local copy has its own server, socket and password. Schedule the reaper to delete copies after three hours by default." }
+        dl class="facts" aria-label="Facts about the service" {
+            div { dt { "3 h" } dd { "longest any database can live before it is deleted" } }
+            div { dt { "16–18" } dd { "PostgreSQL major versions, with six common extensions" } }
+            div { dt { "0" } dd { "public database ports: connections travel inside HTTPS" } }
+            div { dt { "14" } dd { "MCP tools, each one matching a JSON API endpoint" } }
+        }
+        section class="section" {
+            div class="section-head" {
+                h2 { "A shared test database remembers everything." }
+                p { "Yesterday's rows make today's test pass. A migration an agent tried overnight is still half applied. And the password in its environment keeps working long after the task is done." }
+            }
+            ul class="pains" {
+                li {
+                    p class="tag" { "Leftover state" }
+                    h3 { "Tests that pass for the wrong reason" }
+                    p { "A run inherits rows, sequences and locks from whoever used the database before it." }
+                }
+                li {
+                    p class="tag" { "Blast radius" }
+                    h3 { "One DROP from everyone's afternoon" }
+                    p { "An agent exploring a fix runs destructive SQL against the database the whole team shares." }
+                }
+                li {
+                    p class="tag" { "Credentials" }
+                    h3 { "Long-lived passwords in agent context" }
+                    p { "A connection string pasted into a prompt or an env file outlives the task it was meant for." }
+                }
+            }
+        }
+        section class="section" id="how" {
+            div class="section-head" {
+                h2 { "From your schema to a clean database in three calls." }
+                p { "Use the JSON API from CI, the MCP server from an agent, or the dashboard by hand. All three run the same operations." }
+            }
+            div class="steps" {
+                div class="step" {
+                    div class="step-copy" {
+                        p class="n" { "01" }
+                        h3 { "Build a template" }
+                        p { "Send your migrations and synthetic seed data as plain SQL. PGSandbox runs it once in an empty PostgreSQL 16, 17 or 18 and keeps the result as a named snapshot." }
+                    }
+                    div class="step-fig" {
+                        figure class="fig fig-light" {
+                            div class="fig-bar" { span { "POST /api/v1/templates" } b { "200" } }
+                            div class="fig-body" {
+                                p { "{ " span class="who" { "\"name\"" } ": \"orders-v3\"," }
+                                p { "  " span class="who" { "\"version\"" } ": 17," }
+                                p { "  " span class="who" { "\"extensions\"" } ": [\"pgcrypto\"]," }
+                                p { "  " span class="who" { "\"sql\"" } ": \"create table orders (…\" }" }
+                                div class="fig-rule" {}
+                                p class="ok" { "✓ { \"name\": \"orders-v3\", \"version\": 17 }" }
+                            }
+                        }
+                    }
+                }
+                div class="step" {
+                    div class="step-copy" {
+                        p class="n" { "02" }
+                        h3 { "Start a copy for each run" }
+                        p { "Every test job or agent task gets its own database, copied from the snapshot, with its own password and a lifetime you choose: anything from one second to three hours." }
+                    }
+                    div class="step-fig" {
+                        figure class="fig fig-light" {
+                            div class="fig-bar" { span { "create_sandbox" } b { "MCP" } }
+                            div class="fig-body" {
+                                p { span class="dim" { "template     " } "orders-v3" }
+                                p { span class="dim" { "ttl_seconds  " } "600" }
+                                div class="fig-rule" {}
+                                p { span class="dim" { "id           " } "7f3a9c2e-…" }
+                                p { span class="dim" { "user         " } "tester" }
+                                p { span class="dim" { "password     " } span class="warn" { "shown once" } }
+                                p { span class="dim" { "expires_at   " } "in 10:00" }
+                            }
+                        }
+                    }
+                }
+                div class="step" {
+                    div class="step-copy" {
+                        p class="n" { "03" }
+                        h3 { "Let it expire" }
+                        p { "When the timer ends, the database and its storage are deleted. Delete it earlier to free the slot as soon as a run finishes. Templates stay until you remove them." }
+                    }
+                    div class="step-fig" {
+                        figure class="fig fig-light" {
+                            div class="fig-bar" { span { "Databases" } b { "2 of 3 running" } }
+                            div class="fig-body" {
+                                p { "7f3a9c2e  " span class="dim" { "pg 17" } }
+                                div class="ttl" { span { "06:12" } progress class="life-bar" value="62" max="100" { "62%" } span { "left" } }
+                                div class="fig-rule" {}
+                                p { "c41d08aa  " span class="dim" { "pg 16" } }
+                                div class="ttl" { span { "00:48" } progress class="life-bar" value="9" max="100" { "9%" } span { "left" } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        section class="section" id="agents" {
+            div class="split" {
+                div class="section-head" {
+                    p class="eyebrow" { "MCP server" }
+                    h2 { "Your agent signs in once and manages its own databases." }
+                    p { "Add the server to Claude Code, Cursor or any MCP client. The agent signs in through your browser with OAuth, so no key is pasted into a prompt or a config file." }
+                    ul class="checks" {
+                        li { span { b { "Fourteen tools. " } span { "Build templates, start, list and delete databases, and manage its own connection." } } }
+                        li { span { b { "No tool can create credentials. " } span { "A leaked token can give up access but can never mint a key or change how you sign in." } } }
+                        li { span { b { "One click to cut it off. " } span { "Disconnect any client from Settings and its tokens stop working." } } }
+                    }
+                }
+                figure class="fig" {
+                    div class="fig-bar" { span { "connect an agent" } b { "OAuth" } }
+                    div class="fig-body" {
+                        p { span class="dim" { "$ " } "claude mcp add --transport http \\" }
+                        p { "    pgsandbox https://pgsandbox.dev/mcp" }
+                        div class="fig-rule" {}
+                        p class="dim" { "tools" }
+                        p { span class="who" { "build_template  " } "create_sandbox" }
+                        p { span class="who" { "list_templates  " } "list_sandboxes" }
+                        p { span class="who" { "delete_template " } "delete_sandbox" }
+                        p class="dim" { "+ 8 for the account and its connections" }
+                    }
+                }
+            }
+        }
+        section class="section" {
+            div class="split" {
+                figure class="fig fig-light" {
+                    div class="fig-bar" { span { "fig. 2 — where a database runs" } b { "isolated" } }
+                    div class="fig-body" {
+                        p { span class="dim" { "network   " } "none" }
+                        p { span class="dim" { "memory    " } "512 MB" }
+                        p { span class="dim" { "cpu       " } "1" }
+                        p { span class="dim" { "storage   " } "320 MiB, in memory" }
+                        p { span class="dim" { "port      " } "none public" }
+                        p { span class="dim" { "reached   " } "authenticated HTTPS tunnel" }
+                        div class="fig-rule" {}
+                        p class="ok" { "✓ deleted with everything in it" }
+                    }
+                }
+                div class="section-head" {
+                    p class="eyebrow" { "Isolation" }
+                    h2 { "Every database runs alone." }
+                    p { "Each one is its own PostgreSQL server in its own container, with no network access and fixed memory, CPU and disk. Databases and templates are private to your account." }
+                    ul class="checks" {
+                        li { span { b { "No public port. " } span { "Your code connects through a tunnel inside an authenticated HTTPS request." } } }
+                        li { span { b { "A new password every time. " } span { "It is shown once when the database starts and is gone when the database is." } } }
+                    }
+                }
+            }
+        }
+        section class="section" id="limits" {
+            div class="section-head" {
+                h2 { "Beta limits, stated plainly." }
+                p { "These are the numbers the service enforces today. If your tests need more, say so when you ask for access." }
+            }
+            table class="spec" {
+                tbody {
+                    tr { th scope="row" { "Running databases per account" } td { "3" } }
+                    tr { th scope="row" { "Saved templates per account" } td { "5" } }
+                    tr { th scope="row" { "Lifetime" } td { "1 second to 3 hours" } }
+                    tr { th scope="row" { "PostgreSQL" } td { "16, 17, 18" } }
+                    tr { th scope="row" { "Extensions" } td { "pgcrypto, uuid-ossp, hstore, citext, pg_trgm, btree_gist" } }
+                    tr { th scope="row" { "Storage per database" } td { "320 MiB, including PostgreSQL itself" } }
+                    tr { th scope="row" { "Template SQL" } td { "up to 1 MiB, 12 seconds to run" } }
+                    tr { th scope="row" { "Data" } td { "synthetic only" } }
+                }
+            }
+        }
+        section class="section" {
+            div class="section-head" { h2 { "Questions people ask first" } }
+            div class="faq" {
+                details {
+                    summary { "Can I put production data in it?" }
+                    p { "No. Use synthetic data that has the shape of the real thing. A running database is disposable by design and can be lost during maintenance, and the terms do not cover personal or customer data." }
+                }
+                details {
+                    summary { "How does my code connect?" }
+                    p { "A database has no public port. The " code { "pg-cloud" } " wrapper opens a tunnel over an authenticated HTTPS connection, sets " code { "DATABASE_URL" } " for your command and asks for deletion when it exits. The " a href="/docs/api" { "API guide" } " shows the WebSocket contract if you would rather open the tunnel yourself." }
+                }
+                details {
+                    summary { "What happens when a database expires?" }
+                    p { "It is stopped and deleted together with its storage. The template it came from is untouched, so the next run starts another copy." }
+                }
+                details {
+                    summary { "How is this different from database branching?" }
+                    p { "A branch is a copy of a long-lived database. A PGSandbox database is built from SQL you supply and cannot outlive three hours, so there is nothing to keep in sync and nothing to forget to delete." }
+                }
+                details {
+                    summary { "Why a waitlist?" }
+                    p { "Capacity is limited during the beta, so we add accounts a few at a time. Every request is read by a person, and the reply comes from a real inbox." }
+                }
+            }
+        }
+        section class="band" {
+            div {
+                h2 { "Stop sharing one test database." }
+                p { "Ask for access and tell us what your agents or CI run against today. We read every request." }
+            }
+            (join_form(join, "footer"))
         }
     }
 }
@@ -36,7 +288,8 @@ fn contact_button() -> Markup {
     html! { a class="btn btn-primary btn-lg" href={ "mailto:" (super::legal::CONTACT_EMAIL) } { "Get in touch" } }
 }
 
-#[cfg(feature = "auth")]
+/// The account summary shown when the hosted-database pages are not built in.
+#[cfg(all(feature = "auth", not(feature = "api")))]
 pub fn dashboard(user: &User) -> Markup {
     let billing_enabled = cfg!(feature = "stripe");
     let joined = user.created_at.format(format_description!("[day] [month repr:long] [year]")).unwrap_or_default();
@@ -104,7 +357,7 @@ pub fn auth_invited(
         AuthKind::SignUp => {
             ("Sign up with your email and a password.", "Already have an account?", "/sign-in", "Sign in")
         }
-        AuthKind::SignIn => ("Sign in to pick up where you left off.", "New here?", "/sign-up", "Create an account"),
+        AuthKind::SignIn => ("Sign in to pick up where you left off.", "No account yet?", "/sign-up", "Ask for access"),
     };
     html! {
         section class="page auth-page" {
@@ -245,7 +498,7 @@ mod tests {
     fn homepage_content_and_headings_are_readable_without_javascript() {
         // This fragment is the homepage's main content, rendered without scripts.
         // Inspect Maud's generated tags and text without adding a parser dependency.
-        let html = home(("/sign-up", "Create an account")).into_string();
+        let html = home(&Join::SignUp).into_string();
         let mut previous = 0;
         let mut h1_count = 0;
         for element in html.split('<').skip(1) {

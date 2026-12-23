@@ -9,6 +9,8 @@ pub mod api_docs;
 #[cfg(feature = "blog")]
 pub mod blog;
 pub mod company;
+#[cfg(feature = "api")]
+pub mod console;
 #[cfg(feature = "docs")]
 pub mod docs;
 pub mod legal;
@@ -27,10 +29,9 @@ use app_auth::User;
 use maud::{DOCTYPE, Markup, PreEscaped, html};
 
 pub const SITE_NAME: &str = "PGSandbox";
-pub const HOME_TITLE: &str = "Disposable PostgreSQL for CI and agents";
+pub const HOME_TITLE: &str = "Temporary Postgres for coding agents and CI";
 /// Search and link-preview summary for pages that do not pass their own description.
-pub const SITE_DESCRIPTION: &str =
-    "Build a PostgreSQL template once. Start each test run from a clean copy of your schema and fixtures.";
+pub const SITE_DESCRIPTION: &str = "PGSandbox gives each test run or coding agent its own temporary PostgreSQL database, built from your template and deleted within three hours.";
 /// Alt text for `assets/og-image.png`; update both together (see app/og-image/).
 pub const OG_IMAGE_ALT: &str = "PGSandbox: Fresh Postgres for every test. A mint elephant with a database for an ear.";
 
@@ -113,6 +114,8 @@ pub fn layout_with_metadata(
                 link rel="icon" href=(state.asset_url("favicon.svg")) type="image/svg+xml";
                 link rel="icon" sizes="32x32" type="image/png" href=(state.asset_url("kit/icon-32.png"));
                 link rel="apple-touch-icon" href=(state.asset_url("kit/icon-180.png"));
+                link rel="preload" as="font" type="font/woff2" crossorigin href=(state.asset_url("fonts/schibsted-grotesk.woff2"));
+                style { (PreEscaped(font_faces(state))) }
                 link rel="stylesheet" href=(state.asset_url("style.css"));
                 // Apply the saved theme before first paint to avoid a flash.
                 script { (PreEscaped(THEME_BOOT)) }
@@ -120,32 +123,159 @@ pub fn layout_with_metadata(
                 (sentry_script(state))
             }
             body {
-                (navbar(state, &page))
-                main class="container" { (page.body) }
-                footer class="site-footer" {
-                    div class="container footer-inner" {
-                        span class="muted" {
-                            "© " (legal::COMPANY) ". "
-                            // Optional attribution: remove this link if you prefer.
-                            a href=(attribution::URL) { (attribution::CREDIT) }
-                        }
-                        nav aria-label="Footer" {
-                            @if cfg!(feature = "docs") { a class="muted" href="/docs" { "Docs" } }
-                            @if cfg!(feature = "blog") {
-                                a class="muted" href="/blog" { "Blog" }
-                                a class="muted" href="/blog/rss.xml" { "RSS" }
+                @if app_shell(&page) {
+                    div class="app" {
+                        (sidebar(state, &page))
+                        div class="app-main" {
+                            main { (page.body) }
+                            footer class="site-footer" {
+                                div class="footer-inner" {
+                                    span class="muted" { "© " (legal::COMPANY) ". " a href=(attribution::URL) { (attribution::CREDIT) } }
+                                    nav aria-label="Footer" {
+                                        a class="muted" href="/contact" { "Contact" }
+                                        a class="muted" href="/terms" { "Terms" }
+                                        a class="muted" href="/privacy" { "Privacy" }
+                                        a class="muted" href="/healthz" { "Status" }
+                                    }
+                                }
                             }
-                            a class="muted" href="/about" { "About" }
-                            a class="muted" href="/media-kit" { "Media kit" }
-                            a class="muted" href="/contact" { "Contact" }
-                            a class="muted" href="/terms" { "Terms" }
-                            a class="muted" href="/privacy" { "Privacy" }
-                            a class="muted" href="/healthz" { "Status" }
                         }
                     }
+                } @else {
+                    (navbar(state, &page))
+                    main class="container" { (page.body) }
+                    (footer())
                 }
                 script { (PreEscaped(THEME_TOGGLE)) }
             }
+        }
+    }
+}
+
+/// The two typefaces, declared here so their URLs carry the asset hash.
+fn font_faces(state: &AppState) -> String {
+    format!(
+        "@font-face{{font-family:\"Schibsted Grotesk\";src:url(\"{}\") format(\"woff2\");font-weight:400 900;font-display:swap}}\
+         @font-face{{font-family:\"JetBrains Mono\";src:url(\"{}\") format(\"woff2\");font-weight:100 800;font-display:swap}}",
+        state.asset_url("fonts/schibsted-grotesk.woff2"),
+        state.asset_url("fonts/jetbrains-mono.woff2")
+    )
+}
+
+/// Where a signed-out visitor is sent to get an account: the waitlist while
+/// sign-up is by invitation, else the sign-up form.
+pub fn join(state: &AppState) -> (&'static str, &'static str) {
+    #[cfg(feature = "auth")]
+    if state.waitlist.invite_only {
+        return (crate::waitlist::PATH, "Join the waitlist");
+    }
+    let _ = state;
+    ("/sign-up", "Get started")
+}
+
+/// Signed-in product pages get the sidebar; everything else the marketing frame.
+fn app_shell(page: &Page<'_>) -> bool {
+    page.user.is_some()
+        && matches!(
+            page.path,
+            "/dashboard" | "/templates" | "/connect" | "/settings" | "/settings/two-factor" | "/admin" | "/billing"
+        )
+}
+
+fn footer() -> Markup {
+    html! {
+        footer class="site-footer" {
+            div class="container" {
+                div class="footer-grid" {
+                    div {
+                        a class="brand" href="/" { (logo()) span { (SITE_NAME) } }
+                        p { "Temporary Postgres databases for coding agents and CI. Each one starts from your template and deletes itself." }
+                    }
+                    div {
+                        h2 { "Product" }
+                        nav aria-label="Product" {
+                            a href="/#how" { "How it works" }
+                            a href="/#agents" { "For agents" }
+                            a href="/#limits" { "Limits" }
+                            @if cfg!(feature = "docs") { a href="/docs" { "Docs" } }
+                            @if cfg!(feature = "api") { a href="/api/v1/docs" { "API reference" } }
+                        }
+                    }
+                    div {
+                        h2 { "Company" }
+                        nav aria-label="Company" {
+                            a href="/about" { "About" }
+                            a href="/contact" { "Contact" }
+                            a href="/media-kit" { "Media kit" }
+                            @if cfg!(feature = "blog") {
+                                a href="/blog" { "Blog" }
+                                a href="/blog/rss.xml" { "RSS" }
+                            }
+                        }
+                    }
+                    div {
+                        h2 { "Legal" }
+                        nav aria-label="Legal" {
+                            a href="/terms" { "Terms" }
+                            a href="/privacy" { "Privacy" }
+                            a href="/healthz" { "Status" }
+                        }
+                    }
+                }
+                div class="footer-inner" {
+                    span class="muted" {
+                        "© " (legal::COMPANY) ". "
+                        // Optional attribution: remove this link if you prefer.
+                        a href=(attribution::URL) { (attribution::CREDIT) }
+                    }
+                    (theme_choices())
+                }
+            }
+        }
+    }
+}
+
+fn side_link(page: &Page<'_>, href: &str, label: &str, icon: Markup) -> Markup {
+    html! {
+        a class="side-link" href=(href) aria-current=[(page.path == href).then_some("page")] { (icon) (label) }
+    }
+}
+
+fn side_icon(path: &str) -> Markup {
+    html! {
+        svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" {
+            (PreEscaped(path))
+        }
+    }
+}
+
+/// The signed-in frame: product navigation on the left, the account at its foot.
+fn sidebar(state: &AppState, page: &Page<'_>) -> Markup {
+    let is_admin = page.user.is_some_and(|user| user.is_admin);
+    html! {
+        aside class="app-side" {
+            a class="brand" href="/dashboard" { (logo()) span { (SITE_NAME) } }
+            nav class="primary-nav-list" aria-label="Main navigation" {
+                (side_link(page, "/dashboard", "Databases", side_icon(r#"<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>"#)))
+                @if cfg!(feature = "api") {
+                    (side_link(page, "/templates", "Templates", side_icon(r#"<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5M3 17.5l9 5 9-5" opacity=".55"/>"#)))
+                    (side_link(page, "/connect", "Connect", side_icon(r#"<path d="M9 7V3m6 4V3M7 7h10v5a5 5 0 0 1-10 0V7Zm5 10v4"/>"#)))
+                }
+            }
+            p class="side-label" { "Account" }
+            (side_link(page, "/settings", "Settings", side_icon(r#"<circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>"#)))
+            @if cfg!(feature = "stripe") {
+                (side_link(page, "/billing", "Billing", side_icon(r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>"#)))
+            }
+            @if is_admin {
+                (side_link(page, "/admin", "Admin", side_icon(r#"<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6l-7-3Z"/>"#)))
+            }
+            p class="side-label" { "Help" }
+            @if cfg!(feature = "docs") {
+                (side_link(page, "/docs", "Docs", side_icon(r#"<path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4V4Zm0 12a4 4 0 0 1 4-4h10"/>"#)))
+            }
+            (side_link(page, "/contact", "Contact", side_icon(r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>"#)))
+            div class="side-foot" { (account_actions(state, page)) }
         }
     }
 }
@@ -200,20 +330,20 @@ fn account_avatar(state: &AppState, user: &User) -> Markup {
 }
 
 fn navbar(state: &AppState, page: &Page<'_>) -> Markup {
-    let dashboard_active = page.path == "/dashboard";
     html! {
         header class=(if page.user.is_some() { "site-header nav-account" } else { "site-header" }) {
             div class="container header-inner" {
                 a class="brand" href="/" { (logo()) span { (SITE_NAME) } }
-                @if page.user.is_some() {
-                    nav class="primary-nav" aria-label="Main navigation" {
-                        a class="nav-item" href="/dashboard" aria-current=[dashboard_active.then_some("page")] { "Dashboard" }
+                nav class="primary-nav" aria-label="Main navigation" {
+                    @if page.user.is_some() {
+                        a class="nav-item" href="/dashboard" { "Dashboard" }
                     }
                 }
                 div class="header-actions" {
                     nav class="resource-nav" aria-label="Resources" {
-                        @if cfg!(feature = "docs") { a class="nav-link" href="/docs" { "Docs" } }
-                        @if cfg!(feature = "blog") { a class="nav-link" href="/blog" { "Blog" } }
+                        a class="nav-link" href="/#how" { "How it works" }
+                        @if cfg!(feature = "docs") { a class="nav-link" href="/docs" aria-current=[page.path.starts_with("/docs").then_some("true")] { "Docs" } }
+                        @if cfg!(feature = "blog") { a class="nav-link" href="/blog" aria-current=[page.path.starts_with("/blog").then_some("true")] { "Blog" } }
                     }
                     (account_actions(state, page))
                 }
@@ -231,6 +361,7 @@ fn account_actions(state: &AppState, page: &Page<'_>) -> Markup {
                 details class="account-menu" {
                     summary aria-label="Account menu" {
                         (account_avatar(state, user))
+                        span class="account-email" aria-hidden="true" { (user.email) }
                         svg class="account-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" { path d="m4 6 4 4 4-4" {} }
                     }
                     div class="account-dropdown" {
@@ -245,11 +376,7 @@ fn account_actions(state: &AppState, page: &Page<'_>) -> Markup {
             }
             None => {
                 a class="btn" href="/sign-in" { "Sign in" }
-                @if state.waitlist.invite_only {
-                    a class="btn btn-primary" href=(crate::waitlist::PATH) { "Join the waitlist" }
-                } @else {
-                    a class="btn btn-primary" href="/sign-up" { "Get started" }
-                }
+                a class="btn btn-primary" href=(join(state).0) { (join(state).1) }
             }
         }
     }

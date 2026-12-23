@@ -59,6 +59,8 @@ app/                 The product. Edit freely.
   src/api/admin.rs     admin-only waitlist listing and invitations
   src/api.rs           optional JSON API at /api/v1: ApiUser extractor, JSON errors, shared endpoints,
                        generated OpenAPI document (/openapi.json and /api/v1/openapi.json) and Swagger UI (/api/v1/docs)
+  src/console.rs       signed-in product pages: /dashboard (databases), /templates and /connect, calling api::managed
+    views/console.rs   their views
   src/mcp.rs           MCP server at /mcp: one tool per API operation, calling the same functions; protocol in crates/core/src/mcp.rs
   src/oauth_server.rs         optional OAuth 2.1 HTTP surface: metadata, registration, token/revoke endpoints, consent page,
                        sign-in return trip; protocol and SQL in crates/auth/src/oauth_server.rs
@@ -84,7 +86,7 @@ app/                 The product. Edit freely.
     legal.rs           /terms and /privacy; owner fills COMPANY, CONTACT_EMAIL, GOVERNING_LAW, UPDATED.
                        Third-party services are listed per enabled feature; keep that in sync.
   src/assets.rs        embedded /assets/* with immutable caching
-  assets/              style.css, logo.svg (inlined in the navbar), favicon.svg, og-image.png (embedded, content-hashed URLs)
+  assets/              style.css, fonts/ (two self-hosted variable fonts), logo.svg (inlined in the navbar), favicon.svg, og-image.png (embedded, content-hashed URLs)
   og-image/            build.cjs source for assets/og-image.png, the link-preview image
   tests/app.rs         end-to-end tests through the router, real Postgres
 crates/core/         Config, Pool (applies the app's migrator), AppError, middleware, tracing, bounded CPU work,
@@ -104,24 +106,13 @@ _hosting/<host>/     optional files overlaid onto the root when that host is cho
 
 ## Landing page
 
-`views::pages::home()` ships as placeholder copy in the shape a landing page
-should keep. It is read by the product's customers, not by developers, so when
-rewriting it:
-
-1. **One idea per screen.** Each `section class="screen"` is one full-height
-   screen with one headline (`.screen-title`, optional `.screen-title-soft`
-   second line) and one short supporting paragraph (`.screen-sub`). A second
-   idea gets its own screen; do not add grids of cards or lists of benefits.
-2. **Headlines a fifth grader understands.** Plain words about what the
-   customer gets. No stack names, acronyms or internal jargon on public pages.
-3. **Real numbers, with their source.** Prefer a measured figure to an
-   adjective, and put how it was measured in small print under it.
-4. **One action.** The hero and the last screen point to the same call to
-   action.
-
-Keep exactly one `h1` (the hero); every other screen title is an `h2`. When the
-headline changes, update `HOME_TITLE` and `SITE_DESCRIPTION` in `views/mod.rs`
-to match; regenerate the homepage card with app/og-image/build.cjs.
+`views::pages::home()` is the page customers read first. Its order, copy rules
+and components are in [DESIGN.md](DESIGN.md). In short: one `h1`, one argument
+per section, one call to action (the waitlist form while sign-up is by
+invitation), and every number on the page is one the service enforces. When a
+limit in `worker/worker.py` or `console.rs` changes, change the page, the docs
+and the MCP tool descriptions in the same commit. When the headline changes,
+update `HOME_TITLE` and `SITE_DESCRIPTION` in `views/mod.rs` to match.
 
 ## Hosting
 

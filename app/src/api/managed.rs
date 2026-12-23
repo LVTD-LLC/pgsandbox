@@ -156,6 +156,23 @@ fn ok(value: Value) -> Response {
     json_response(StatusCode::OK, value)
 }
 
+impl Sandbox {
+    pub fn new(
+        template: Option<String>,
+        version: Option<u8>,
+        extensions: Vec<String>,
+        ttl_seconds: Option<u32>,
+    ) -> Self {
+        Self { template, version, extensions, ttl_seconds }
+    }
+}
+
+impl Template {
+    pub fn new(name: String, sql: String, version: Option<u8>, extensions: Vec<String>) -> Self {
+        Self { name, sql, version, extensions }
+    }
+}
+
 /// Create a temporary Postgres cluster. Save the password now; it is not shown again.
 #[utoipa::path(post,path="/sandboxes",request_body=Sandbox,security(("api_key"=[])),responses((status=200,description="Credentials and connection path")))]
 async fn create(

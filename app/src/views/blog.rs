@@ -34,7 +34,7 @@ pub fn article(post: &Post) -> Markup {
                 h1 { (post.title) }
                 p class="lede" { (post.description) }
             }
-            p class="muted" { "Some examples use earlier CLI versions. See the " a href="/docs" { "current runner guide" } " for setup." }
+            p class="alert" role="note" { "Some examples in older posts use an earlier command-line tool. The " a href="/docs" { "docs" } " describe how PGSandbox works today." }
             div class="prose" { (&post.body) }
             footer class="blog-end" {
                 a href="/blog" { "← All posts" }

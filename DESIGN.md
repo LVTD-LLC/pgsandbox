@@ -4,16 +4,28 @@ The visual and verbal language of PGSandbox, for anyone changing its interface.
 The source of truth for values is the block of CSS variables at the top of
 `app/assets/style.css`; this file explains how to use them.
 
+## The idea
+
+PGSandbox sells one thing: a database that is real for a few minutes and then
+gone. The interface should feel like a well-kept lab bench: paper-white
+surfaces, ink-dark instrument panels, exact numbers, and one recurring signal,
+the amber lifetime bar, wherever something is going to expire.
+
 ## Voice
 
-_Not written yet._ Describe the brand's personality and how interface copy
-should sound. Until then: plain, direct and calm. Short sentences, everyday
-words, no exclamation marks, no jargon on pages a customer reads.
+Plain, exact and calm. Say what the service does and name the limit. Prefer a
+number to an adjective ("deleted within three hours", not "ephemeral"). No
+exclamation marks, no "simply", no claims the code does not enforce. Public
+pages may use the product's own vocabulary where a developer would expect it
+(template, database, MCP, API); avoid internal names (worker, cluster, tenant).
 
-## Product-specific direction
+Copy rules for marketing pages:
 
-_Not written yet._ Add what is particular to this product: imagery, density,
-illustration style, patterns to prefer or avoid.
+- One primary action per page. While sign-up is by invitation it is
+  "Request access", and it always leads to the waitlist.
+- Every number on a public page is enforced by the service or stated in the
+  docs. When a limit changes, change the page in the same commit.
+- Do not describe a database as fast, cheap or secure. Describe what happens.
 
 ## Colour
 
@@ -22,83 +34,114 @@ check every change in light and dark.
 
 | Variable | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--accent` | `#007562` | `#5af2c2` | The brand colour: primary buttons, links in prose, focus rings, the logo |
-| `--accent-fg` | chosen for contrast | chosen for contrast | Text on an accent background |
-| `--accent-soft` | `#e4faf3` | `#103932` | Tinted background behind accent-coloured text: badges, alerts, the active navigation item |
-| `--bg` | `#ffffff` | `#0c0a09` | Page background |
-| `--bg-soft` | `#fafaf9` | `#141211` | Hover states, table headers, quiet panels |
-| `--card` | `#ffffff` | `#141211` | Cards, inputs and buttons |
-| `--fg` | `#1c1917` | `#f5f5f4` | Body text and headings |
-| `--fg-muted` | `#78716c` | `#a8a29e` | Secondary text, hints, captions |
-| `--border` | `#e7e5e4` | `#292524` | Dividers and card outlines |
-| `--border-strong` | `#d6d3d1` | `#3f3a37` | Input and button outlines |
+| `--bg` | `#fbfbf8` | `#0a100e` | Page background (paper) |
+| `--bg-soft` | `#f2f3ee` | `#111a17` | Sidebar, table headers, quiet panels |
+| `--card` | `#ffffff` | `#0f1714` | Cards, inputs, secondary buttons |
+| `--fg` | `#0c1512` | `#e8efeb` | Text; also the primary button in light mode |
+| `--fg-muted` | `#57635d` | `#93a19a` | Secondary text, hints, captions |
+| `--border`, `--border-strong` | `#e1e4dc`, `#c3c9bf` | `#1e2925`, `#34433d` | Dividers; input and card outlines |
+| `--accent` | `#0a7a5e` | `#5af2c2` | Links, focus rings, eyebrows, success marks; the primary button in dark mode |
+| `--accent-soft` | `#e2f5ec` | `#0f2f26` | Tint behind accent text: badges, notices |
+| `--ink`, `--ink-fg`, `--ink-muted`, `--ink-line` | dark panel set | same | Terminal figures and code blocks, dark in both themes |
+| `--mint` | `#5af2c2` | same | Highlights inside ink panels |
+| `--amber`, `--amber-fill`, `--amber-soft` | `#a15c07`, `#f3c04b`, `#fdf3d7` | adjusted | Anything about expiry: lifetime bars, one-time secrets, full quotas |
+| `--danger`, `--danger-soft` | `#b42318`, `#fdecea` | adjusted | Destructive buttons and error notices |
 
-The accent is for the one thing on a screen that matters most. A page with
-three accent-coloured buttons has no primary action.
+Amber means "this will not last". Do not use it for decoration. The accent is
+for the thing on a screen that matters most; a page with three accent-coloured
+buttons has no primary action.
 
 Generated link-preview cards take their colours from `THEME` in
-`app/src/og.rs`; keep its accent equal to the dark `--accent`.
+`app/src/og.rs`; keep its accent equal to `--mint`.
+
+## Type
+
+- **Schibsted Grotesk** (`--font`) for everything a person reads: headings at
+  700–800 with tight tracking, body at 400, controls at 600.
+- **JetBrains Mono** (`--mono`) for everything a machine would say: code,
+  identifiers, figures, eyebrows, table headers and numbers that change.
+- Both are self-hosted variable fonts in `app/assets/fonts/` (about 38 KB each,
+  Latin subset, SIL Open Font License; the licence texts sit beside them). The
+  layout preloads the sans face and declares both with hashed URLs. Do not add
+  a third family.
+- Body text is 15.5px at line-height 1.6. Landing headlines scale with the
+  viewport (`clamp`), never below 40px on a phone.
+
+## Layout
+
+Two frames, chosen in `views::layout`:
+
+- **Marketing frame** (signed-out pages, docs, blog, legal): a sticky header
+  with the single call to action, a 1128px container and a four-column footer.
+- **Product frame** (dashboard, templates, connect, settings, admin, billing
+  when signed in): a sidebar with the product navigation and the account menu
+  at its foot, and a workspace up to 1080px wide.
+
+### Landing page
+
+`views::pages::home()` runs in this order and each section makes one argument:
+hero (promise, inline waitlist form, one terminal figure), facts strip, the
+problem, how it works (three numbered steps, each with a figure), agents,
+isolation, limits, questions, closing call to action. Keep exactly one `h1`.
+Section headings are `h2`; step and card titles are `h3`. Eyebrows appear only
+above the hero headline and above a section that is named after a feature.
+
+When the headline changes, update `HOME_TITLE` and `SITE_DESCRIPTION` in
+`views/mod.rs` to match and regenerate the default card.
+
+### Figures
+
+A `.fig` is a framed, captioned illustration of the product talking: a title
+bar with a label and a status, then monospaced lines. Dark (`.fig`) for
+terminal sessions, light (`.fig-light`) for requests, records and tables. A
+figure shows something the product really returns; mark invented sample values
+as samples by keeping them obviously generic (`orders-v3`, `7f3a9c2e`).
+
+### Product pages
+
+A page title with a one-line description and, where it applies, a quota
+(`3 of 3 running`). Then cards: a list of what exists first, the form that
+creates more second. A one-time secret appears in an amber `.secret` panel
+directly under the title and nowhere else. Destructive actions are small,
+outlined in the danger colour, and never the primary button.
+
+## Components
+
+Reuse the existing classes before writing new CSS: `.btn` (`-primary`, `-lg`,
+`-sm`, `-block`, `-danger`), `.form`, `.form-row`, `.hint`, `.alert`, `.badge`
+(`-amber`, `-quiet`), `.card` with `.card-head` and `.card-body`, `.rows`,
+`.empty`, `.panel`, `.snippet`, `.guide`, `.quota`, `progress.life-bar`,
+`.eyebrow`, `.fig`, `.prose` for rendered Markdown. A new component earns its
+place when it is needed in a second spot.
+
+## Accessibility
+
+- Text meets WCAG AA contrast in both themes. Re-check when a colour changes.
+- Every interactive element is reachable by keyboard and shows a visible focus
+  ring (`outline: 2px solid var(--accent)`).
+- Use real elements: `button` for actions, `a` for navigation, `label` for
+  every input, `progress` for lifetimes, one `h1` per page, headings in order.
+- Decorative icons and figure ornaments carry `aria-hidden="true"`; a figure
+  carries an `aria-label` that says what it shows.
+- The only motion is the hero's lifetime bar, and it stops under
+  `prefers-reduced-motion`. Never make motion the only way to learn something.
+- Pages work without JavaScript. Scripts add convenience, not access. Public
+  pages also render as Markdown for agents; check that a new section still
+  reads in order as plain text.
 
 ## Brand assets
 
 | File | Where it appears |
 | --- | --- |
-| `app/assets/logo.svg` | Inline beside the product name in the navigation bar. Square. `currentColor` follows the accent in both themes. |
+| `app/assets/logo.svg` | Inline beside the product name. Square. `currentColor` follows the accent in both themes. |
 | `app/assets/favicon.svg` | The browser tab and the top of the README |
 | `app/assets/og-image.png` | The default link-preview image, 1200 × 630. Source: `app/og-image/build.cjs` |
-
-## Type
-
-- One family: `--font` (Inter, then the system sans-serif). Code uses `--mono`.
-  No web fonts are loaded; do not add one without measuring its cost.
-- Body text is 15px at line-height 1.55. Small print is 13px.
-- Headings are tight (`line-height: 1.15`, slight negative tracking). Landing
-  screen titles scale with the viewport: `clamp(40px, 8vw, 88px)`.
-- Weight carries hierarchy: 500 for controls, 600 for headings. Avoid italics
-  and underlines for emphasis.
-
-## Space and shape
-
-- Content sits in `.container`: at most 1040px wide with 20px side padding.
-- Cards and panels use `--radius` (12px); buttons and inputs use 8px; pills use 999px.
-- Buttons are 34px tall, 42px for the large call to action.
-- Depth comes from borders, not shadows. `--shadow` is a hairline in light mode
-  and nothing in dark mode.
-
-## Layout patterns
-
-- **Landing page:** one idea per full-height screen: a headline, one short
-  supporting paragraph, and the same single call to action in the hero and the
-  final screen. No grids of feature cards. Exactly one `h1`.
-- **Forms:** one column, label above input, the error shown above the form
-  with the person's input kept. A form posts to the address it was served from.
-- **Signed-in pages:** a page title, then panels. Destructive actions sit last,
-  in their own group, and ask for confirmation.
-- **Tables:** only for genuinely tabular data, inside a horizontally scrollable wrapper.
-
-## Components
-
-Reuse the existing classes before writing new CSS: `.btn`, `.btn-primary`,
-`.btn-lg`, `.form`, `.alert`, `.badge`, `.panel`, `.muted`, `.small`, `.lede`,
-`.eyebrow`, `.prose` for rendered Markdown. A new component earns its place
-when it is needed in a second spot.
-
-## Accessibility
-
-- Text meets WCAG AA contrast in both themes. Re-check when the accent changes.
-- Every interactive element is reachable by keyboard and shows a visible focus
-  ring (`outline: 2px solid var(--accent)`).
-- Use real elements: `button` for actions, `a` for navigation, `label` for
-  every input, one `h1` per page, headings in order.
-- Decorative icons carry `aria-hidden="true"`; meaningful images carry alt text.
-- The interface is almost still. If you add motion, honour `prefers-reduced-motion`,
-  and never make motion the only way to learn something.
-- Pages work without JavaScript. Scripts add convenience, not access.
+| `app/assets/kit/` | Downloadable logos, icons and social images, listed on `/media-kit` |
 
 ## Avoid
 
 - Literal colours, inline styles, and one-off spacing values.
 - A CSS framework, icon font or component library.
 - Modals for content that could be a page. Carousels. Auto-playing anything.
-- Technical vocabulary on public pages: stack names, acronyms, internal terms.
+- Grids of identical feature cards, stock illustrations, gradient blobs.
 - More than one primary action on a screen.

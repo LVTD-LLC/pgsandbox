@@ -12,11 +12,11 @@ A fast, server-rendered SaaS built in Rust.
 
 ## Why it exists
 
-Cloud and self-hosted disposable PostgreSQL.
+Hosted, temporary PostgreSQL databases for coding agents and CI. Each database starts from the customer's template and deletes itself within three hours.
 
 ## Who it serves
 
-Developers, agents and CI jobs
+Developers who run tests in CI and developers who let coding agents write and run SQL. Agents themselves are users too: they reach the product over MCP.
 
 ## The problem
 
@@ -25,7 +25,7 @@ do about it today.
 
 ## Main workflows
 
-Build versioned templates from migrations and sanitized fixtures. Clone per run with scoped access. Delete after three hours by default.
+Build a named template from schema and synthetic seed SQL. Start one database per test run or agent task from it, through the dashboard, the JSON API or an MCP tool. Delete it when the run ends; it deletes itself after at most three hours.
 
 ## What good looks like
 
