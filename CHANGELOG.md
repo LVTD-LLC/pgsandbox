@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-23
+
+- Rewrite the database migration testing guide for the current runner: eight migrations tested on empty and populated tables, a tested check script, locks and the Prisma shadow database.
+- Correct the template database guide: copying a template needs no open connections under either copy strategy.
+
 ## 2026-12-22
 
 - Publish a guide to resetting a Postgres database between tests, with measured timings, a leftover-state check and a tested reset function.

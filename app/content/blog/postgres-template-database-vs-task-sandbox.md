@@ -59,7 +59,7 @@ The first issue is authority. PostgreSQL says creating a database requires super
 
 The second issue is source control. A template database is live server state. If someone changes it, later databases inherit the change. That can be useful for a managed baseline, but it can make agent proof harder to reproduce unless the workflow also records which template state was used.
 
-The third issue is connection pressure. PostgreSQL's `CREATE DATABASE` docs state that the source database cannot have active connections while it is being copied, unless the strategy is `WAL_LOG` (https://www.postgresql.org/docs/current/sql-createdatabase.html). That matters when a "template" is not a sealed baseline but a database people or agents might still be touching.
+The third issue is connection pressure. No other session can be connected to the source database while it is being copied, and this applies to both copy strategies, `WAL_LOG` and `FILE_COPY` ([PostgreSQL docs](https://www.postgresql.org/docs/current/sql-createdatabase.html)). On PostgreSQL 17.12, each one failed with error `55006` while a session was open. The [database reset guide](/blog/reset-postgres-database-between-tests) shows how to copy a template safely between tests. That matters when a "template" is not a sealed baseline but a database people or agents might still be touching.
 
 The fourth issue is cleanup. PostgreSQL `DROP DATABASE` removes the database, but it cannot be run while connected to the target database (https://www.postgresql.org/docs/current/sql-dropdatabase.html). Native Postgres gives you the primitive. It does not, by itself, give an agent workflow a metadata-backed cleanup policy, owner labels, TTLs, or a refusal to delete untracked resources.
 
