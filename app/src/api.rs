@@ -372,11 +372,15 @@ mod tests {
                 "GET /api/v1/keys",
                 "GET /api/v1/me",
                 "GET /api/v1/sandboxes",
+                "GET /api/v1/sandboxes/{id}",
                 "GET /api/v1/sandboxes/{id}/connect",
+                "GET /api/v1/sandboxes/{id}/schema",
                 "GET /api/v1/templates",
                 "PATCH /api/v1/me",
                 "POST /api/v1/admin/waitlist/{id}/invite",
                 "POST /api/v1/sandboxes",
+                "POST /api/v1/sandboxes/{id}/sql",
+                "POST /api/v1/sandboxes/{id}/template",
                 "POST /api/v1/templates"
             ]
         );

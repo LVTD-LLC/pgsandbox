@@ -54,7 +54,8 @@ app/                 The product. Edit freely.
   src/avatars.rs       optional profile pictures: the example of file storage (crates/core storage)
   src/admin.rs         admin authorization, operator role commands, paginated account overview
   src/api_keys.rs      optional personal API keys: the `api_keys` table, creation, revocation, bearer lookup
-  src/api/managed.rs   account-scoped hosted databases and WebSocket transport; the operations the API, MCP and dashboard share
+  src/api/managed.rs   account-scoped hosted databases and WebSocket transport; the operations the API, MCP and dashboard share,
+                       including run SQL, schema description (api/schema.sql), save-as-template and per-database tokens (`Access`)
   src/api/account.rs   profile name, API key listing and revocation, connected apps: endpoints and their shared operations
   src/api/admin.rs     admin-only waitlist listing and invitations
   src/api.rs           optional JSON API at /api/v1: ApiUser extractor, JSON errors, shared endpoints,

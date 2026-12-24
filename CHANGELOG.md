@@ -2,6 +2,11 @@
 
 ## 2026-12-24
 
+- Let agents and scripts work in a database without a connection: `POST /api/v1/sandboxes/{id}/sql` and the `run_sql` MCP tool run SQL and return rows or PostgreSQL's own error message; `GET /api/v1/sandboxes/{id}/schema` and `get_schema` describe tables with row counts, columns, constraints, indexes, views, enums and functions as one comparable document.
+- Save a running database as a template with `POST /api/v1/sandboxes/{id}/template` or the `save_template` MCP tool, replacing a template of the same name, so schemas built by migration tools can be reused.
+- Return a token for each new database that reaches only that database (connect, SQL, schema, delete) and expires with it, so test processes need not hold the account API key.
+- Add an optional label to databases, shown in listings and `GET /api/v1/sandboxes/{id}`.
+- Let the database role create further databases inside its own server, which Django's and sqlx's test runners require.
 - Correct 45 blog posts after the hosted relaunch: runner links now open the runner guide, the MCP server is described with its database tools, and supported PostgreSQL versions read 13 to 18.
 - Rewrite the template database guide: what a copy includes and leaves out, the open-connections error, updating a template, and when to copy a whole cluster.
 
