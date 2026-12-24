@@ -2,6 +2,7 @@
 
 ## 2026-12-24
 
+- Document the GitHub Action (LVTD-LLC/pgsandbox-action): one workflow step gives each pull request a database copied from the main branch's template, applies its migrations, comments with the schema changes and warnings, and keeps the database for inspection after a failure.
 - Let agents and scripts work in a database without a connection: `POST /api/v1/sandboxes/{id}/sql` and the `run_sql` MCP tool run SQL and return rows or PostgreSQL's own error message; `GET /api/v1/sandboxes/{id}/schema` and `get_schema` describe tables with row counts, columns, constraints, indexes, views, enums and functions as one comparable document.
 - Save a running database as a template with `POST /api/v1/sandboxes/{id}/template` or the `save_template` MCP tool, replacing a template of the same name, so schemas built by migration tools can be reused.
 - Return a token for each new database that reaches only that database (connect, SQL, schema, delete) and expires with it, so test processes need not hold the account API key.
