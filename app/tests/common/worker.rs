@@ -28,12 +28,54 @@ async fn worker_call(
         return (StatusCode::UNAUTHORIZED, String::new());
     }
     let parts: Vec<&str> = path.split('/').collect();
-    let (owner, kind, key) = (parts[0].to_owned(), parts[1], parts.get(2).copied());
+    let (owner, kind, key, action) = (parts[0].to_owned(), parts[1], parts.get(2).copied(), parts.get(3).copied());
+    if let (Some(key), Some(action)) = (key, action) {
+        let Some(run) =
+            fleet.lock().unwrap().sandboxes.get(&owner).and_then(|runs| runs.iter().find(|r| r["id"] == key).cloned())
+        else {
+            return (StatusCode::NOT_FOUND, String::new());
+        };
+        let input: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        return match (method, action) {
+            (Method::POST, "sql") => match input["sql"].as_str().unwrap_or_default() {
+                sql if sql.contains("missing") => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    json!({ "error": "relation \"missing\" does not exist", "sqlstate": "42P01", "detail": null, "hint": null, "position": "15" }).to_string(),
+                ),
+                // The schema query: one row, one JSON cell.
+                sql if sql.contains("json_build_object") => (
+                    StatusCode::OK,
+                    json!({ "status": "SELECT 1", "columns": ["json_build_object"], "truncated": false,
+                            "rows": [[json!({ "tables": [{ "schema": "public", "name": "orders", "rows": 2 }], "views": [] }).to_string()]] })
+                    .to_string(),
+                ),
+                _ => (
+                    StatusCode::OK,
+                    json!({ "status": "SELECT 1", "columns": ["id"], "rows": [["1"]], "truncated": false }).to_string(),
+                ),
+            },
+            (Method::POST, "snapshot") => {
+                let template = json!({ "name": input["name"], "version": run["version"] });
+                let mut fleet = fleet.lock().unwrap();
+                let templates = fleet.templates.entry(owner).or_default();
+                templates.retain(|existing| existing["name"] != input["name"]);
+                templates.push(template.clone());
+                (StatusCode::OK, template.to_string())
+            }
+            _ => (StatusCode::BAD_REQUEST, String::new()),
+        };
+    }
     let mut fleet = fleet.lock().unwrap();
     let reply = |value: Value| (StatusCode::OK, value.to_string());
     match (method, kind, key) {
         (Method::GET, "sandboxes", None) => {
             reply(json!({ "sandboxes": fleet.sandboxes.get(&owner).cloned().unwrap_or_default() }))
+        }
+        (Method::GET, "sandboxes", Some(key)) => {
+            match fleet.sandboxes.get(&owner).and_then(|runs| runs.iter().find(|run| run["id"] == key)) {
+                Some(run) => reply(run.clone()),
+                None => (StatusCode::NOT_FOUND, String::new()),
+            }
         }
         (Method::GET, "templates", None) => {
             reply(json!({ "templates": fleet.templates.get(&owner).cloned().unwrap_or_default() }))
@@ -50,9 +92,10 @@ async fn worker_call(
                 .sandboxes
                 .entry(owner)
                 .or_default()
-                .push(json!({ "id": id, "version": version, "expires_at": 2_000_000_000 }));
+                .push(json!({ "id": id, "version": version, "expires_at": 2_000_000_000, "label": input["label"], "template": input["template"] }));
             reply(json!({
                 "id": id, "version": version, "expires_at": 2_000_000_000, "password": "one-time-secret",
+                "label": input["label"], "template": input["template"],
                 "user": "tester", "database": "postgres", "connect_path": format!("/api/v1/sandboxes/{id}/connect"),
             }))
         }

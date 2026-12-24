@@ -37,10 +37,13 @@ static SERVER: LazyLock<Server> = LazyLock::new(|| Server {
     instructions: Cow::Owned(format!(
         "{} starts temporary PostgreSQL databases for tests and coding agents. Every tool runs as the account this \
          connection signed in with; call get_account first to see which account that is. Typical flow: \
-         build_template once from schema and seed SQL, create_sandbox for each test run, delete_sandbox when the \
-         run ends (databases also delete themselves at expires_at). create_sandbox returns the database password \
-         exactly once: keep it out of logs and commits. Use synthetic data only, never production data. An account \
-         may run 3 databases and keep 5 templates at a time.",
+         create_sandbox for a task or test run (empty, or from a template by name), run_sql and get_schema to work \
+         in it without any connection setup, delete_sandbox when done (databases also delete themselves at \
+         expires_at). To reuse a prepared database, save_template once migrations and seed data are in place, \
+         then start every later database from that name. A database a CI run left behind for you is reached the \
+         same way: list_sandboxes shows its label, run_sql investigates it. create_sandbox returns the database \
+         password and token exactly once: keep them out of logs and commits. Use synthetic data only, never \
+         production data. An account may run 3 databases and keep 5 templates at a time.",
         crate::views::SITE_NAME
     )),
 });
@@ -126,7 +129,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "list_sandboxes",
             "Running databases",
-            "The temporary databases this account is running now, each with its id, PostgreSQL major version and expires_at (Unix seconds). Use it to find an id to delete or to see how many of the 3 slots are free.",
+            "The temporary databases this account is running now, each with its id, PostgreSQL major version, expires_at (Unix seconds), the template it started from and its label (for example the pull request a CI run kept it for). Use it to find a database to inspect with run_sql, an id to delete, or how many of the 3 slots are free.",
             no_arguments(),
             true,
             false,
@@ -134,7 +137,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "create_sandbox",
             "Start a database",
-            "Start a temporary PostgreSQL database and return its id, expires_at, user, database, connect_path and password. The password is returned only here, once. Start empty (optionally choosing a version and extensions) or from a template by name; a template fixes the version and extensions, so do not pass them with it. The database deletes itself at expires_at.",
+            "Start a temporary PostgreSQL database and return its id, expires_at, user, database, connect_path, password and token. The password and token are returned only here, once. Start empty (optionally choosing a version and extensions) or from a template by name; a template fixes the version and extensions, so do not pass them with it. Use run_sql and get_schema with the id straight away; no connection setup is needed. The token is a credential for this one database only, safe to hand to a test process in place of an API key. The database deletes itself at expires_at.",
             json!({
                 "type": "object", "additionalProperties": false,
                 "properties": {
@@ -142,6 +145,7 @@ pub fn tools() -> Vec<Value> {
                     "version": { "type": "integer", "enum": [13, 14, 15, 16, 17, 18], "description": "PostgreSQL major version for an empty database. Default 16." },
                     "extensions": { "type": "array", "items": { "type": "string", "enum": EXTENSIONS }, "uniqueItems": true, "description": "Extensions to create in an empty database." },
                     "ttl_seconds": { "type": "integer", "minimum": 1, "maximum": 10800, "description": "Lifetime in seconds. Default and maximum 10800 (three hours). Prefer the shortest that covers the run." },
+                    "label": { "type": "string", "maxLength": 80, "pattern": "^[A-Za-z0-9 ._/#:@-]{1,80}$", "description": "A short note shown in list_sandboxes, such as the task or pull request this database serves." },
                 },
             }),
             false,
@@ -156,6 +160,42 @@ pub fn tools() -> Vec<Value> {
             true,
         ),
         tool(
+            "run_sql",
+            "Run SQL",
+            "Run one or more SQL statements in a running database and return the last statement's result: status (such as SELECT 3), columns, and rows with every value as PostgreSQL text or null. At most 1000 rows and about 256 KB come back; truncated says when more existed, so add LIMIT or aggregate. Statements run as the database's own role with a 12 second limit; several statements in one call share a transaction. A failing statement returns PostgreSQL's error code, message, detail, hint and position so you can correct it.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["id", "sql"],
+                "properties": {
+                    "id": { "type": "string", "format": "uuid", "description": "The database id from create_sandbox or list_sandboxes." },
+                    "sql": { "type": "string", "description": "Plain SQL. No psql backslash commands." },
+                },
+            }),
+            false,
+            false,
+        ),
+        tool(
+            "get_schema",
+            "Schema",
+            "Describe a running database in one document: every table with its exact row count, columns (type, nullable, default), constraints, indexes and triggers, plus views, enums, functions and extensions. Call it before writing queries, and before and after a migration to see exactly what the migration changed.",
+            one_id("The database id from create_sandbox or list_sandboxes."),
+            true,
+            false,
+        ),
+        tool(
+            "save_template",
+            "Save database as template",
+            "Save a running database, with its schema and data as they are now, as a named template that create_sandbox can copy in about a second. An existing template of that name is replaced. Use it after running migrations and seed data with any tool, so later databases skip that work. The database keeps running, but connections open at that moment are dropped while it restarts.",
+            json!({
+                "type": "object", "additionalProperties": false, "required": ["id", "name"],
+                "properties": {
+                    "id": { "type": "string", "format": "uuid", "description": "The database id from create_sandbox or list_sandboxes." },
+                    "name": { "type": "string", "pattern": NAME_PATTERN, "description": "The template to create or replace: a lowercase letter, then lowercase letters, digits, hyphens or underscores, up to 48 characters." },
+                },
+            }),
+            false,
+            false,
+        ),
+        tool(
             "list_templates",
             "Templates",
             "The reusable snapshots saved on this account, each with its name and PostgreSQL major version. Pass a name to create_sandbox to start a database from it.",
@@ -166,7 +206,7 @@ pub fn tools() -> Vec<Value> {
         tool(
             "build_template",
             "Build a template",
-            "Run plain SQL (schema and synthetic seed data) in a fresh database and save the result as a named template that create_sandbox can copy. Templates cannot be changed: use a new name such as orders-v2 after editing the SQL. The SQL runs as one statement batch with a 12 second limit and may not use psql backslash commands. Never include production data.",
+            "Run plain SQL (schema and synthetic seed data) in a fresh database and save the result as a named template that create_sandbox can copy. The name must be new; to replace a template or to build one with a migration tool, use save_template on a running database instead. The SQL runs as one statement batch with a 12 second limit and may not use psql backslash commands. Never include production data.",
             json!({
                 "type": "object", "additionalProperties": false, "required": ["name"],
                 "properties": {
@@ -256,6 +296,20 @@ struct ById {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+struct BySql {
+    id: uuid::Uuid,
+    sql: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveAs {
+    id: uuid::Uuid,
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ByName {
     name: String,
 }
@@ -289,14 +343,32 @@ async fn call(state: &SharedState, user: &User, name: &str, args: Value) -> Resu
         "create_sandbox" => {
             let created = managed::create_sandbox(state, user, &arguments(args)?).await?;
             tool_result(
-                "The database is running. Its password appears only in this result; do not log or commit it. \
-                 Connect through connect_path with the pg-cloud wrapper or an authenticated WebSocket.",
+                "The database is running. Its password and token appear only in this result; do not log or commit them. \
+                 Use run_sql and get_schema with its id, or connect a PostgreSQL client through connect_path with \
+                 the pg-cloud wrapper or an authenticated WebSocket.",
                 created,
             )
         }
         "delete_sandbox" => {
             let ById { id } = arguments(args)?;
             tool_result("The database was deleted.", managed::delete_sandbox(state, user.id, id).await?)
+        }
+        "run_sql" => {
+            let BySql { id, sql } = arguments(args)?;
+            let result = managed::run_sql(state, user.id, id, &sql).await?;
+            let rows = count(&result, "rows");
+            let more = if result["truncated"] == true { " The result was truncated; narrow the query." } else { "" };
+            tool_result(format!("{}: {rows} rows returned.{more}", result["status"].as_str().unwrap_or("Done")), result)
+        }
+        "get_schema" => {
+            let ById { id } = arguments(args)?;
+            let schema = managed::describe_schema(state, user.id, id).await?;
+            tool_result(format!("The database has {} tables.", count(&schema, "tables")), schema)
+        }
+        "save_template" => {
+            let SaveAs { id, name } = arguments(args)?;
+            let saved = managed::save_template(state, user.id, id, &name).await?;
+            tool_result("The template is saved. Pass its name to create_sandbox.", saved)
         }
         "list_templates" => {
             let listing = managed::list_templates(state, user.id).await?;

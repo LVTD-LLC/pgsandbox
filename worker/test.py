@@ -35,7 +35,33 @@ async def main():
                         assert db.execute('select id from t').fetchone()[0]==7
                 await call('DELETE','/sandboxes/'+run['id'])
             await call('DELETE','/templates/'+name)
-        await call('POST','/sandboxes',{'version':12},status=400)
+        # Run SQL over HTTP, save a migrated database as a template, and start a copy of it.
+        run=await call('POST','/sandboxes',{'version':17,'label':'pr-12 owner/repo'})
+        assert (await call('GET','/sandboxes/'+run['id']))['label']=='pr-12 owner/repo'
+        await call('GET','/sandboxes/'+run['id'],owner=b,status=404)
+        await call('POST','/sandboxes/'+run['id']+'/sql',{'sql':'select 1'},owner=b,status=404)
+        out=await call('POST','/sandboxes/'+run['id']+'/sql',{'sql':'create table kept(id int, note text); insert into kept values (1,null),(2,$$two$$); select * from kept order by id'})
+        assert out['columns']==['id','note'] and out['rows']==[['1',None],['2','two']] and not out['truncated'],out
+        out=await call('POST','/sandboxes/'+run['id']+'/sql',{'sql':'select g from generate_series(1,1500) g'})
+        assert len(out['rows'])==1000 and out['truncated'],out
+        async with s.post('https://10.10.10.30:8443/'+a+'/sandboxes/'+run['id']+'/sql',json={'sql':'select * from missing'}) as r:
+            failure=await r.json()
+            assert r.status==422 and failure['sqlstate']=='42P01' and 'missing' in failure['error'],failure
+        await call('POST','/sandboxes/'+run['id']+'/sql',{'sql':'create database scratch'})
+        with psycopg.connect(host='/run/pgbox/'+run['id'],user='tester',password=run['password'],dbname='scratch') as db:
+            assert db.execute('select current_database()').fetchone()[0]=='scratch'
+        await call('POST','/sandboxes/'+run['id']+'/snapshot',{'name':'Bad'},status=400)
+        await call('POST','/sandboxes/'+run['id']+'/snapshot',{'name':'saved'},owner=b,status=404)
+        for _ in range(2):  # the second save replaces the first
+            assert (await call('POST','/sandboxes/'+run['id']+'/snapshot',{'name':'saved'}))=={'name':'saved','version':17}
+        assert (await call('POST','/sandboxes/'+run['id']+'/sql',{'sql':'select count(*) from kept'}))['rows']==[['2']]
+        copy=await call('POST','/sandboxes',{'template':'saved'})
+        assert copy['version']==17 and copy['template']=='saved',copy
+        assert (await call('POST','/sandboxes/'+copy['id']+'/sql',{'sql':'select note from kept where id=2'}))['rows']==[['two']]
+        assert [t['name'] for t in (await call('GET','/templates'))['templates']]==['saved']
+        for item in (run,copy):
+            await call('DELETE','/sandboxes/'+item['id'])
+        await call('DELETE','/templates/saved')
         assert (await call('GET','/sandboxes'))['sandboxes']==[]
-        print('isolation, privileges, templates, versions 13-18, cleanup passed')
+        print('isolation, privileges, templates, versions 13-18, sql, snapshots, cleanup passed')
 asyncio.run(main())

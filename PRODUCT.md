@@ -25,7 +25,7 @@ do about it today.
 
 ## Main workflows
 
-Build a named template from schema and synthetic seed SQL. Start one database per test run or agent task from it, through the dashboard, the JSON API or an MCP tool. Delete it when the run ends; it deletes itself after at most three hours.
+Build a named template from schema and synthetic seed SQL. Start one database per test run or agent task from it, through the dashboard, the JSON API or an MCP tool. Delete it when the run ends; it deletes itself after at most three hours. Work in a database without a connection by running SQL and reading its schema over the API or MCP. Save a migrated database as a template, replacing the previous copy, so the next run starts where this one finished.
 
 ## What good looks like
 

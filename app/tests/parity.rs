@@ -77,6 +77,9 @@ async fn the_tool_catalogue_covers_the_site_but_cannot_mint_credentials(pool: Pg
             "list_sandboxes",
             "create_sandbox",
             "delete_sandbox",
+            "run_sql",
+            "get_schema",
+            "save_template",
             "list_templates",
             "build_template",
             "delete_template",
@@ -261,4 +264,119 @@ async fn waitlist_tools_need_the_admin_role(pool: PgPool) {
     assert_eq!(listing["entries"][0]["status"], "invited");
     let missing = format!("/api/v1/admin/waitlist/{}/invite", uuid::Uuid::nil());
     assert_eq!(api(&app, Method::POST, &missing, &admin_key, None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_database_can_be_queried_described_and_saved_through_both_doors(pool: PgPool) {
+    let app = app(pool.clone());
+    let (_, ann) = account_key(&pool, "ann@example.com").await;
+    let (_, bob) = account_key(&pool, "bob@example.com").await;
+    let created = tool(&app, &ann, "create_sandbox", json!({ "version": 17, "label": "pr-12 acme/shop" })).await;
+    assert_eq!(created["isError"], false, "{created}");
+    let id = created["structuredContent"]["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/sandboxes/{id}");
+
+    // The label travels to listings, so a person or agent can find the database a CI run kept.
+    let (status, shown) = api(&app, Method::GET, &path, &ann, None).await;
+    assert_eq!((status, shown["label"].as_str()), (StatusCode::OK, Some("pr-12 acme/shop")));
+    assert_eq!(tool(&app, &ann, "list_sandboxes", json!({})).await["structuredContent"]["sandboxes"][0], shown);
+
+    // SQL: the same rows through the API and the tool, and PostgreSQL's own words on failure.
+    let query = json!({ "sql": "select id from orders" });
+    let (status, rows) = api(&app, Method::POST, &format!("{path}/sql"), &ann, Some(query)).await;
+    assert_eq!((status, rows["rows"].clone()), (StatusCode::OK, json!([["1"]])));
+    let via_tool = tool(&app, &ann, "run_sql", json!({ "id": id, "sql": "select id from orders" })).await;
+    assert_eq!(via_tool["structuredContent"], rows);
+    assert!(via_tool["content"][0]["text"].as_str().unwrap().starts_with("SELECT 1: 1 rows"));
+    let failed = tool(&app, &ann, "run_sql", json!({ "id": id, "sql": "select * from missing" })).await;
+    assert_eq!((failed["isError"].clone(), failed["structuredContent"]["status"].clone()), (json!(true), json!(422)));
+    let message = failed["content"][0]["text"].as_str().unwrap();
+    assert!(
+        message.contains("ERROR 42P01") && message.contains("does not exist") && message.contains("Position: 15"),
+        "{message}"
+    );
+    let empty = tool(&app, &ann, "run_sql", json!({ "id": id, "sql": "  " })).await;
+    assert_eq!(empty["structuredContent"]["status"], 400);
+
+    // Schema: one parsed document, not a row of text.
+    let (status, schema) = api(&app, Method::GET, &format!("{path}/schema"), &ann, None).await;
+    assert_eq!((status, schema["tables"][0]["rows"].clone()), (StatusCode::OK, json!(2)));
+    let described = tool(&app, &ann, "get_schema", json!({ "id": id })).await;
+    assert_eq!(described["structuredContent"], schema);
+    assert!(described["content"][0]["text"].as_str().unwrap().contains("1 tables"));
+
+    // Saving replaces a template of the same name instead of refusing.
+    for _ in 0..2 {
+        let saved = tool(&app, &ann, "save_template", json!({ "id": id, "name": "shop-main" })).await;
+        assert_eq!(saved["structuredContent"], json!({ "name": "shop-main", "version": 17 }));
+    }
+    let body = json!({ "name": "shop-main" });
+    assert_eq!(api(&app, Method::POST, &format!("{path}/template"), &ann, Some(body)).await.0, StatusCode::OK);
+    let (_, templates) = api(&app, Method::GET, "/api/v1/templates", &ann, None).await;
+    assert_eq!(templates["templates"].as_array().unwrap().len(), 1);
+
+    // Another account reaches none of it.
+    for (name, arguments) in [
+        ("run_sql", json!({ "id": id, "sql": "select 1" })),
+        ("get_schema", json!({ "id": id })),
+        ("save_template", json!({ "id": id, "name": "mine" })),
+    ] {
+        assert_eq!(tool(&app, &bob, name, arguments).await["structuredContent"]["status"], 404, "{name}");
+    }
+    assert_eq!(api(&app, Method::GET, &path, &bob, None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn a_database_token_reaches_its_own_database_and_nothing_else(pool: PgPool) {
+    let app = app(pool.clone());
+    let (_, ann) = account_key(&pool, "ann@example.com").await;
+    let (_, first) = api(&app, Method::POST, "/api/v1/sandboxes", &ann, Some(json!({}))).await;
+    let (_, second) = api(&app, Method::POST, "/api/v1/sandboxes", &ann, Some(json!({}))).await;
+    let token = first["token"].as_str().unwrap().to_owned();
+    assert!(token.starts_with("pgdb_") && token != second["token"].as_str().unwrap());
+    let own = format!("/api/v1/sandboxes/{}", first["id"].as_str().unwrap());
+    let other = format!("/api/v1/sandboxes/{}", second["id"].as_str().unwrap());
+
+    // Its own database: read, query, describe.
+    assert_eq!(api(&app, Method::GET, &own, &token, None).await.0, StatusCode::OK);
+    let query = Some(json!({ "sql": "select 1" }));
+    assert_eq!(api(&app, Method::POST, &format!("{own}/sql"), &token, query.clone()).await.0, StatusCode::OK);
+    assert_eq!(api(&app, Method::GET, &format!("{own}/schema"), &token, None).await.0, StatusCode::OK);
+
+    // Nothing else: not the sibling database, not the account, not templates, not MCP.
+    assert_eq!(api(&app, Method::GET, &other, &token, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(api(&app, Method::POST, &format!("{other}/sql"), &token, query).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(api(&app, Method::DELETE, &other, &token, None).await.0, StatusCode::NOT_FOUND);
+    let save = Some(json!({ "name": "stolen" }));
+    assert_eq!(api(&app, Method::POST, &format!("{own}/template"), &token, save).await.0, StatusCode::UNAUTHORIZED);
+    for (method, path) in [
+        (Method::GET, "/api/v1/me"),
+        (Method::GET, "/api/v1/sandboxes"),
+        (Method::POST, "/api/v1/sandboxes"),
+        (Method::GET, "/api/v1/templates"),
+        (Method::GET, "/api/v1/keys"),
+        (Method::POST, "/mcp"),
+    ] {
+        assert_eq!(api(&app, method, path, &token, Some(json!({}))).await.0, StatusCode::UNAUTHORIZED, "{path}");
+    }
+
+    // A forged or altered token is refused before the worker is asked.
+    let mut forged = token.clone();
+    let last = if forged.ends_with('0') { '1' } else { '0' };
+    forged.pop();
+    forged.push(last);
+    assert_eq!(api(&app, Method::GET, &own, &forged, None).await.0, StatusCode::UNAUTHORIZED);
+    let swapped = token.replacen(
+        &uuid::Uuid::parse_str(first["id"].as_str().unwrap()).unwrap().simple().to_string(),
+        &uuid::Uuid::parse_str(second["id"].as_str().unwrap()).unwrap().simple().to_string(),
+        1,
+    );
+    assert_eq!(api(&app, Method::GET, &other, &swapped, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(api(&app, Method::GET, &own, "pgdb_short", None).await.0, StatusCode::UNAUTHORIZED);
+
+    // It can delete its own database, after which it opens nothing.
+    assert_eq!(api(&app, Method::DELETE, &own, &token, None).await.0, StatusCode::OK);
+    assert_eq!(api(&app, Method::GET, &own, &token, None).await.0, StatusCode::NOT_FOUND);
+    let (_, listed) = api(&app, Method::GET, "/api/v1/sandboxes", &ann, None).await;
+    assert_eq!(listed["sandboxes"].as_array().unwrap().len(), 1);
 }

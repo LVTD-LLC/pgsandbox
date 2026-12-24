@@ -30,8 +30,16 @@ EXTENSIONS = {'pgcrypto','uuid-ossp','hstore','citext','pg_trgm','btree_gist'}
 ROOT = Path('/var/lib/pgbox')
 SOCKETS = Path('/run/pgbox')
 TOKEN = Path('/etc/pgbox/token').read_text().strip()
+NAME = '[a-z][a-z0-9_-]{0,47}'
+HBA = b'local all postgres peer\nlocal all tester scram-sha-256\n'
+# PostgreSQL 13 still defaults to md5 passwords; pg_hba only accepts SCRAM.
+SERVER = ("-k /sock -c listen_addresses='' -c password_encryption=scram-sha-256 -c shared_buffers=16MB "
+          "-c max_connections=20 -c jit=off -c temp_file_limit=32768 -c log_statement=none")
+MAX_ROWS = 1000
+MAX_BYTES = 262144
 runs = {}
 lock = asyncio.Lock()
+queries = asyncio.Semaphore(4)
 
 def docker(*args, **kw):
     return sp.run(['docker',*args],check=True,timeout=20,stderr=sp.DEVNULL,
@@ -65,16 +73,91 @@ def cluster(rid, version, snapshot=None):
     else:
         execute('initdb','-D','/work/db','--auth-local=peer','--auth-host=reject',
                 '--locale=C.UTF-8','--encoding=UTF8','--no-sync')
-        execute('sh','-c','cat > /work/db/pg_hba.conf',input=b'local all postgres peer\nlocal postgres tester scram-sha-256\n')
-    execute('pg_ctl','-D','/work/db','-l','/dev/null','-w','-t','8','-o',
-            # PostgreSQL 13 still defaults to md5 passwords; pg_hba only accepts SCRAM.
-            "-k /sock -c listen_addresses='' -c password_encryption=scram-sha-256 -c shared_buffers=16MB -c max_connections=20 "
-            "-c jit=off -c temp_file_limit=32768 -c log_statement=none",'start')
+    # Rewritten on every start so older snapshots pick up the current rules.
+    execute('sh','-c','cat > /work/db/pg_hba.conf',input=HBA)
+    execute('pg_ctl','-D','/work/db','-l','/dev/null','-w','-t','8','-o',SERVER,'start')
     return execute
+
+def save(execute, directory, name, version):
+    """Archive a stopped cluster as the template `name`, replacing an older one of that name."""
+    path=directory/name
+    tmp=directory/('.'+str(uuid.uuid4()))
+    tmp.mkdir()
+    try:
+        with (tmp/str(version)).open('wb') as dst:
+            execute('tar','-C','/work','-cf','-','db',stdout=dst)
+        if path.exists():
+            old=directory/('.'+str(uuid.uuid4()))
+            path.rename(old)
+            tmp.rename(path)
+            shutil.rmtree(old,ignore_errors=True)
+        else:
+            tmp.rename(path)
+    finally:
+        shutil.rmtree(tmp,ignore_errors=True)
+
+def crowded(directory, name):
+    return not (directory/name).exists() and (
+        len(list(directory.glob('[a-z]*')))>=5 or len(list(ROOT.glob('*/[a-z]*')))>=48)
+
+def snapshot(owner, rid, data):
+    """Save a running database as a template. Open connections drop while the server restarts."""
+    run=runs.get(rid)
+    name=data.get('name')
+    if not run or run['owner']!=owner:
+        raise web.HTTPNotFound()
+    if not isinstance(name,str) or not re.fullmatch(NAME,name):
+        raise web.HTTPBadRequest()
+    directory=ROOT/owner
+    if crowded(directory,name):
+        raise web.HTTPTooManyRequests()
+    def execute(*args,**kw):
+        docker('exec','-i','pgbox-'+rid,*args,**kw)
+    watchdog=threading.Timer(40,lambda: docker("kill","pgbox-"+rid))
+    watchdog.start()
+    try:
+        execute('pg_ctl','-D','/work/db','-w','-m','fast','stop')
+        try:
+            save(execute,directory,name,run['version'])
+        finally:
+            execute('pg_ctl','-D','/work/db','-l','/dev/null','-w','-t','8','-o',SERVER,'start')
+    finally:
+        watchdog.cancel()
+    return dict(name=name,version=run['version'])
+
+def query(rid, password, sql):
+    """Run SQL as the database's own role. Values come back as PostgreSQL text."""
+    try:
+        with psycopg.connect(host=str(SOCKETS/rid),user='tester',password=password,dbname='postgres',
+                             autocommit=True,options='-c statement_timeout=12000') as db:
+            cur=db.execute(sql)
+            while cur.nextset():
+                pass
+            res=cur.pgresult
+            out=dict(status=(res.command_status or b'').decode() if res else '',columns=[],rows=[],truncated=False)
+            if res and res.nfields:
+                out['columns']=[res.fname(i).decode() for i in range(res.nfields)]
+                size=0
+                for r in range(res.ntuples):
+                    row=[None if (v:=res.get_value(r,c)) is None else v.decode('utf-8','replace') for c in range(res.nfields)]
+                    size+=sum(len(v) for v in row if v)
+                    if r>=MAX_ROWS or (size>MAX_BYTES and r):
+                        out['truncated']=True
+                        break
+                    out['rows'].append(row)
+            return out
+    except psycopg.Error as error:
+        diag=getattr(error,'diag',None)
+        return dict(error=(getattr(diag,'message_primary',None) or str(error) or 'Query failed.')[:2000],
+                    sqlstate=getattr(error,'sqlstate',None),detail=getattr(diag,'message_detail',None),
+                    hint=getattr(diag,'message_hint',None),position=getattr(diag,'statement_position',None))
 
 def create(owner, data, build):
     name = data.get('name' if build else 'template')
-    if name is not None and (not isinstance(name,str) or not re.fullmatch('[a-z][a-z0-9_-]{0,47}',name)):
+    label = None if build else data.get('label')
+    if name is not None and (not isinstance(name,str) or not re.fullmatch(NAME,name)):
+        raise web.HTTPBadRequest()
+    if label is not None and (not isinstance(label,str) or not re.fullmatch('[A-Za-z0-9 ._/#:@-]{1,80}',label)):
         raise web.HTTPBadRequest()
     directory = ROOT/owner
     directory.mkdir(exist_ok=True)
@@ -89,7 +172,7 @@ def create(owner, data, build):
             raise web.HTTPBadRequest()
         if path.exists():
             raise web.HTTPConflict()
-        if len(list(directory.glob('*')))>=5 or len(list(ROOT.glob('*/*')))>=48:
+        if crowded(directory,name):
             raise web.HTTPTooManyRequests()
     elif path:
         if not path.exists():
@@ -105,7 +188,8 @@ def create(owner, data, build):
     watchdog.start()
     try:
         execute=cluster(rid,version,path/str(version) if path and not build else None)
-        sql=("ALTER ROLE" if path and not build else "CREATE ROLE")+f" tester LOGIN PASSWORD '{password}';"
+        # CREATEDB: test runners create their own databases. The cluster is the tenant's alone.
+        sql=("ALTER ROLE" if path and not build else "CREATE ROLE")+f" tester LOGIN CREATEDB PASSWORD '{password}';"
         if build or not path:
             sql+="GRANT CREATE ON DATABASE postgres TO tester; GRANT CREATE ON SCHEMA public TO tester;"
             sql+=''.join(f'CREATE EXTENSION "{ext}";' for ext in set(extensions))
@@ -117,18 +201,12 @@ def create(owner, data, build):
                 if data.get('sql'):
                     db.execute(data['sql'])
             execute('pg_ctl','-D','/work/db','-w','-m','fast','stop')
-            tmp=directory/('.'+rid)
-            tmp.mkdir()
-            try:
-                with (tmp/str(version)).open('wb') as dst:
-                    execute('tar','-C','/work','-cf','-','db',stdout=dst)
-                tmp.rename(path)
-            finally:
-                shutil.rmtree(tmp,ignore_errors=True)
+            save(execute,directory,name,version)
             return dict(name=name,version=version)
-        runs[rid]=dict(owner=owner,id=rid,version=version,expires_at=int(time.time())+ttl)
-        return dict(id=rid,version=version,expires_at=runs[rid]['expires_at'],password=password,
-                    user='tester',database='postgres',connect_path=f'/api/v1/sandboxes/{rid}/connect')
+        runs[rid]=dict(owner=owner,id=rid,version=version,expires_at=int(time.time())+ttl,
+                       password=password,label=label,template=name)
+        return dict(public(runs[rid]),password=password,user='tester',database='postgres',
+                    connect_path=f'/api/v1/sandboxes/{rid}/connect')
     except psycopg.Error:
         raise web.HTTPUnprocessableEntity() from None
     finally:
@@ -137,17 +215,27 @@ def create(owner, data, build):
             with contextlib.suppress(sp.CalledProcessError):
                 stop(rid)
 
-def manage(owner,kind,key,method,data):
+def public(run):
+    return {k:run[k] for k in ('id','version','expires_at','label','template')}
+
+def manage(owner,kind,key,method,data,action=''):
+    if method=='POST' and kind=='sandboxes' and key and action=='snapshot':
+        return snapshot(owner,key,data)
+    if method=='GET' and kind=='sandboxes' and key and not action:
+        if runs.get(key,{}).get('owner')!=owner:
+            raise web.HTTPNotFound()
+        return public(runs[key])
+    if action:
+        raise web.HTTPBadRequest()
     if method=='POST' and not key:
         return create(owner,data,kind=='templates')
     if method=='GET' and not key:
         if kind=='templates':
             return dict(templates=[dict(name=p.name,version=int(next(p.iterdir()).name))
                                    for p in (ROOT/owner).glob('[a-z]*')])
-        return dict(sandboxes=[dict(id=k,version=v['version'],expires_at=v['expires_at'])
-                               for k,v in runs.copy().items() if v['owner']==owner])
+        return dict(sandboxes=[public(v) for v in runs.copy().values() if v['owner']==owner])
     if method=='DELETE' and key:
-        if kind=='templates' and re.fullmatch('[a-z][a-z0-9_-]{0,47}',key) and (ROOT/owner/key).exists():
+        if kind=='templates' and re.fullmatch(NAME,key) and (ROOT/owner/key).exists():
             shutil.rmtree(ROOT/owner/key)
         elif kind=='sandboxes' and runs.get(key,{}).get('owner')==owner:
             stop(key)
@@ -197,12 +285,30 @@ async def handle(request):
     if extra==['connect',''] and kind=='sandboxes':
         return await relay(request,owner,key)
     data=await request.json() if request.method=='POST' else {}
+    if not isinstance(data,dict) or len(extra)>2:
+        raise web.HTTPBadRequest()
+    if extra==['sql',''] and kind=='sandboxes' and request.method=='POST':
+        # Outside the fleet lock: a slow query must not hold up other accounts.
+        run=runs.get(key)
+        if not run or run['owner']!=owner or run['expires_at']<=time.time():
+            raise web.HTTPNotFound()
+        if not isinstance(data.get('sql'),str) or not data['sql'].strip():
+            raise web.HTTPBadRequest()
+        try:
+            await asyncio.wait_for(queries.acquire(),timeout=8)
+        except TimeoutError:
+            raise web.HTTPTooManyRequests() from None
+        try:
+            result=await asyncio.to_thread(query,key,run['password'],data['sql'])
+        finally:
+            queries.release()
+        return web.json_response(result,status=422 if 'error' in result else 200)
     try:
         await asyncio.wait_for(lock.acquire(),timeout=8)
     except TimeoutError:
         raise web.HTTPTooManyRequests() from None
     try:
-        result=await asyncio.to_thread(manage,owner,kind,key,request.method,data)
+        result=await asyncio.to_thread(manage,owner,kind,key,request.method,data,extra[0] if extra else '')
     finally:
         lock.release()
     return web.json_response(result)
