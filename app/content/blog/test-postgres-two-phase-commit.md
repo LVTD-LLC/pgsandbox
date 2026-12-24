@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-08-01"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Test PostgreSQL two-phase commit by preparing a transaction under a unique global transaction identifier, inspecting it from a second session, and making both possible recovery decisions. A complete test proves that uncommitted rows stay invisible, the prepared transaction survives its original connection, `COMMIT PREPARED` makes one change visible, `ROLLBACK PREPARED` discards another, and no prepared transaction remains afterward.
 

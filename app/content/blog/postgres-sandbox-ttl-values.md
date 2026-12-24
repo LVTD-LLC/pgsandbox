@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-14"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 A useful Postgres sandbox TTL is long enough for the task, review, and one recovery attempt, but short enough that abandoned databases do not become permanent local state. For most coding-agent work, start at 45 minutes for direct SQL checks, 90 minutes for migrations, and 240 minutes when a human needs time to inspect the result. Delete on success; treat TTL as the deadline for cleanup after interruption.
 

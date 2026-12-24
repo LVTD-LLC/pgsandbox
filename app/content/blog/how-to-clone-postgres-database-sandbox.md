@@ -111,7 +111,7 @@ export DATABASE_URL=$(printf %s "$run" | jq -r .url)   # never log it
 npm test
 ```
 
-Each copy is an independent cluster on a private Unix socket with no TCP listener and a random password. The `sandbox` role is not a superuser and cannot run `CREATE DATABASE`. The `trap` deletes the copy whether the tests pass or fail, and the TTL removes it if the process dies first. See [expiry](/docs/expiry) for the cron fallback.
+Each copy is an independent cluster on a private Unix socket with no TCP listener and a random password. The `sandbox` role is not a superuser and cannot run `CREATE DATABASE`. The `trap` deletes the copy whether the tests pass or fail, and the TTL removes it if the process dies first. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) for the cron fallback.
 
 A coding agent gets one copy per task and only that copy's URL. It can drop tables, rewrite rows and rerun a migration as often as it likes. The source and other copies are not affected, and a fresh copy is one command away.
 
@@ -144,7 +144,7 @@ This was one small synthetic database on one major. It is not a guarantee for ev
 
 ## Hosted copies
 
-The hosted beta at pgsandbox.dev builds templates from SQL you submit to the [templates API](/docs/api) and runs PostgreSQL 16, 17 and 18. It accepts plain SQL, not psql commands, so remove the `\restrict` and `\unrestrict` lines from a dump first. The beta takes requests up to 1 MiB, stores five templates and three live databases per account, and is for synthetic data only. We did not run the hosted path for this update. [Templates](/docs/templates) and [getting started](/docs/getting-started) cover setup.
+The hosted beta at pgsandbox.dev builds templates from SQL you submit to the [templates API](/docs/api) and runs PostgreSQL 13 to 18. It accepts plain SQL, not psql commands, so remove the `\restrict` and `\unrestrict` lines from a dump first. The beta takes requests up to 1 MiB, stores five templates and three live databases per account, and is for synthetic data only. We did not run the hosted path for this update. [Templates](/docs/templates) and [getting started](/docs/getting-started) cover setup.
 
 ## Common mistakes
 

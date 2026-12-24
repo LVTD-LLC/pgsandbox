@@ -103,7 +103,7 @@ export PGBIN=/usr/lib/postgresql/17/bin
 
 `hstore` ships only a 1.4 base script, so `CREATE EXTENSION hstore VERSION '1.7'` installs 1.4 and runs the update scripts up to 1.7. PostgreSQL does this on its own. A synthetic old-version database is useful, but it does not reproduce drift in a long-lived production database. Use a sanitized restore when that history matters, and never load production data or secrets into a test template.
 
-The [templates guide](/docs/templates) covers naming and build order in more detail.
+The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers build order in more detail.
 
 ## Run the update in a copy and assert
 
@@ -222,7 +222,7 @@ Without a downgrade path, recovery means restoring a backup, and that has its ow
 
 A PostgreSQL major upgrade is a different layer. The [`pg_upgrade` documentation](https://www.postgresql.org/docs/current/pgupgrade.html) says matching extension shared objects must be installed for the new server and that SQL-level extension updates may still be needed afterwards. Test the server upgrade, the extension update and the application migration as separate steps.
 
-The runner builds templates with the server binaries in `PGBIN`, and its CI covers PostgreSQL 16, 17 and 18. A template is tied to one major version, so give each major its own template name, for example `shop-hstore17-pg16-v1` and `shop-hstore17-pg17-v1`.
+The runner builds templates with the server binaries in `PGBIN`, and its CI covers PostgreSQL 13 to 18. A template is tied to one major version, so give each major its own template name, for example `shop-hstore17-pg16-v1` and `shop-hstore17-pg17-v1`.
 
 ## Hosted option and limits
 
@@ -239,8 +239,8 @@ Know the runner's limits before you adopt it:
 
 - It runs on Linux, as a non-root user, under one trusted account. It is not built for untrusted tenants or untrusted code.
 - `--extension` accepts only pgcrypto, citext, hstore and uuid-ossp, and the server packages must be installed. All four are trusted in recent PostgreSQL, which is why the `CREATE EXTENSION ... VERSION` build step above works.
-- Runs expire after a TTL (default three hours, maximum 10800 seconds). Add a `reap` cron entry as a fallback, as the [expiry docs](/docs/expiry) describe. Templates persist.
-- The MCP endpoint at pgsandbox.dev currently has only a `get_account` tool and does not create databases. To let a trusted coding agent run this test, give it a short-lived connection from the runner. See the [MCP docs](/docs/mcp).
+- Runs expire after a TTL (default three hours, maximum 10800 seconds). Add a `reap` cron entry as a fallback, as the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) describes. Templates persist.
+- The hosted [MCP server](/docs/mcp) can start databases for an agent, but this test needs an old extension version pinned, which we have only tested on the runner. Give a trusted agent a short-lived connection from there.
 
 ## Checklist
 
@@ -253,7 +253,7 @@ Before rolling out an extension update:
 5. Check for a downgrade path. If there is none, rehearse a restore.
 6. Delete every run. A `trap` on exit handles this, and the TTL catches the rest.
 
-To try the runner, start with [Getting started](/docs/getting-started). For a shared machine or CI host, see [self-hosting](/docs/self-hosting).
+To try the runner on your machine, a shared worker or a CI host, follow the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 ## Frequently asked questions
 

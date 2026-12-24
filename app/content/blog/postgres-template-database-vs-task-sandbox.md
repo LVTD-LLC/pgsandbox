@@ -1,189 +1,193 @@
 +++
-title = "Postgres Template Databases vs Task Sandboxes"
+title = "Postgres Template Databases: Create, Copy and Update One"
 slug = "postgres-template-database-vs-task-sandbox"
-description = "Compare native Postgres template databases with task-scoped sandboxes for repeatable agent QA, seeded fixtures, migration checks, and cleanup."
+description = "Create a Postgres template database, copy it, and see what the copy leaves out. Tested commands, the errors you will meet, and when to copy a whole cluster instead."
 author = "PGSandbox Team"
 date = "2026-07-05"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+A Postgres template database is a database that `CREATE DATABASE` copies to make a new one. Any database can be the source. To use your own, load its schema and seed data, close it to connections, then run `CREATE DATABASE shop_test TEMPLATE shop_tpl`.
 
-A Postgres template database is a source database copied by `CREATE DATABASE ... TEMPLATE ...`. A task sandbox is a short-lived database and role created for one unit of work. Use a native Postgres template when trusted database operators need fast local copies of a static state. Use task sandboxes when coding agents need scoped credentials, bounded proof, TTL metadata, and cleanup.
+The copy has every table, row, index and extension. It does not have the source's owner, database settings or `CONNECT` rules, and nobody may be connected to the source while you copy. Those two facts cause most of the trouble.
 
-The distinction matters because "template" can mean two different things in agent workflows.
+*Published July 5, 2026. Rewritten December 24, 2026. Tested on PostgreSQL 17.12.*
 
-PostgreSQL has a native template mechanism. The `CREATE DATABASE` docs say a new database can be created by copying an existing template database, and the default template is `template1` (https://www.postgresql.org/docs/current/sql-createdatabase.html). PostgreSQL also ships `template0`, a clean template intended for restoring dumps or creating databases with different locale and encoding settings (https://www.postgresql.org/docs/current/manage-ag-templatedbs.html).
+## template0 and template1
 
-PGSandbox has a different template layer. Its template tools create local `pg_dump` artifacts from PGSandbox-owned sandboxes, store JSON metadata, and restore those artifacts into fresh tracked sandboxes. The [MCP tool docs](https://pgsandbox.dev/docs/mcp-tools/) describe `create_template_from_sandbox`, `create_sandbox_from_template`, `list_templates`, and `delete_template` as local artifact workflows, not native Postgres copy-on-write forks.
+Every server starts with two templates:
 
-For coding agents, the useful unit is not "a copyable database." It is "a reusable starting state that still restores into a new database, new role, TTL, proof record, and cleanup path."
+| Database | What it is for |
+| --- | --- |
+| `template1` | The default source. Anything you add to it appears in every database created later. |
+| `template0` | A clean original. It refuses connections, so it stays unchanged. |
 
-## Template database vs task sandbox: the short answer
+We created the `citext` extension and a table called `junk` in `template1`. The next plain `CREATE DATABASE` contained both. A database made with `TEMPLATE template0` contained neither.
 
-Postgres template databases and task sandboxes solve adjacent but different problems.
+Use `template0` in two cases:
 
-| Need | Better fit | Why |
+- **Restoring a dump.** With an `orders` table left in `template1`, our restore into a new database failed with `relation "orders" already exists`. The same dump loaded cleanly into a copy of `template0`.
+- **Changing the encoding or locale.** PostgreSQL allows this [only when copying `template0`](https://www.postgresql.org/docs/current/sql-createdatabase.html).
+
+It is safer to leave `template1` alone and create your own template under its own name.
+
+## Create your own template
+
+Create the database as the role that will use it, so the tables belong to that role. Here that role is `app`:
+
+```bash
+createdb --owner app shop_tpl_v1
+psql -U app -d shop_tpl_v1 -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql
+psql -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE shop_tpl_v1 WITH ALLOW_CONNECTIONS false' \
+  -c 'ALTER DATABASE shop_tpl_v1 WITH IS_TEMPLATE true'
+```
+
+Then copy it as often as you like:
+
+```bash
+createdb --owner app --template shop_tpl_v1 shop_test_1
+createdb --owner app --template shop_tpl_v1 shop_test_2
+```
+
+The two flags do different jobs:
+
+- **`ALLOW_CONNECTIONS false`** keeps new sessions out, so nobody changes the template or blocks a copy. It does not disconnect sessions that are already there.
+- **`IS_TEMPLATE true`** lets any role with `CREATEDB` copy it. Without the flag, only its owner or a superuser can. It also protects the template from `DROP DATABASE`.
+
+You do not need `IS_TEMPLATE` just to copy a database you own.
+
+## What the copy leaves out
+
+We set up a template with one of everything, copied it as a superuser and compared the two:
+
+| Copied | Not copied |
+| --- | --- |
+| Tables, rows, indexes, views, extensions | The database owner |
+| Unlogged tables with their rows | `ALTER DATABASE ... SET` settings |
+| Sequence positions | `ALTER ROLE ... IN DATABASE` settings |
+| Owners and grants on tables | Grants on the database, such as `CONNECT` |
+| Default privileges, publications, large objects | Connection limit, comment, `IS_TEMPLATE` |
+| Planner statistics from `ANALYZE` | Activity counters, replication slots |
+
+The right-hand column has two traps.
+
+**A locked-down template makes open copies.** We ran `REVOKE CONNECT ... FROM PUBLIC` on the template. The copy went back to the default, which lets every role connect. Repeat the `REVOKE` on each copy if you rely on it.
+
+**A timeout disappears.** The template had `statement_timeout` set to five seconds. The copy had none. Put settings like this in a script that runs after every copy.
+
+### You can own the copy and still not read it
+
+The owner of the new database is whoever ran `CREATE DATABASE`. The tables inside keep their old owner. In our test a superuser had created the tables, and `app` made a copy of its own:
+
+```text
+ERROR:  42501: permission denied for table orders
+```
+
+That is why the setup above loads the schema with `-U app`.
+
+## Fix "source database is being accessed by other users"
+
+```text
+ERROR:  55006: source database "shop_tpl" is being accessed by other users
+DETAIL:  There is 1 other session using the database.
+```
+
+One open session on the source is enough. An idle connection pool counts, and so does a forgotten `psql`. We got the same error with both copy strategies, `WAL_LOG` and `FILE_COPY`.
+
+PostgreSQL does not fail straight away. In our tests it waited five seconds for the session to leave. When the session ended within that time, the copy went ahead. So a test suite that is oddly slow to create databases may have a session that keeps coming and going.
+
+To clear the source, close it first and then disconnect whoever is left:
+
+```sql
+ALTER DATABASE shop_tpl WITH ALLOW_CONNECTIONS false;
+
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE datname = 'shop_tpl';
+```
+
+You need both steps. After the first one alone, our open session stayed connected and the copy still failed. Do not run this on a database that people are using. To copy a live database, [dump and restore it](/blog/how-to-clone-postgres-database-sandbox) instead.
+
+The same error naming `template1` means somebody is connected to `template1`. Close that session, or add `TEMPLATE template0`.
+
+## Update a template
+
+Copies are independent. When we added a column to one database, the others did not change, and there is no command to refresh them.
+
+So do not edit a template in place. Build the next version beside it, point new copies at `shop_tpl_v2`, and drop the old one when nothing uses it:
+
+```bash
+psql -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE shop_tpl_v1 WITH IS_TEMPLATE false' \
+  -c 'DROP DATABASE shop_tpl_v1'
+```
+
+Skip the first command and PostgreSQL answers `cannot drop a template database`, even with `FORCE`. Copies you already made keep working after the template is gone.
+
+A name built from a hash of your migration and seed files works well in CI: same files, same template; any change, a new one.
+
+## Common errors
+
+| Error | Cause | Fix |
 | --- | --- | --- |
-| Create a fast copy of a trusted static database inside one Postgres server | Native Postgres template database | `CREATE DATABASE ... TEMPLATE ...` copies an existing database at creation time. |
-| Give a coding agent a safe place to test SQL or migrations | Task sandbox | The agent gets one database, one scoped role, bounded outputs, and cleanup metadata. |
-| Reuse a seeded state across many local agent tasks | PGSandbox local template artifact | A seed sandbox can become a local dump artifact, then restore into fresh task sandboxes. |
-| Copy from an external source database | Clone workflow | PGSandbox uses `pg_dump` and `pg_restore` into a newly tracked sandbox. |
-| Keep production data out of prompts and PR notes | Task sandbox with data policy | The workflow can use schema-only clones, small fixtures, masked data, or approved local templates. |
+| `source database ... is being accessed by other users` | A session is open on the source | Close it to connections, then end the session |
+| `permission denied to copy database` | You are not the owner and it is not marked as a template | `IS_TEMPLATE true`, or copy as the owner |
+| `permission denied to create database` | The role lacks `CREATEDB` | Grant it, or create the copy from an admin script |
+| `cannot drop a template database` | `IS_TEMPLATE` is on | Turn it off first |
+| `new encoding ... is incompatible` | The source uses another encoding | Copy `template0` |
+| `cannot run inside a transaction block` | `CREATE DATABASE` ran after `BEGIN` | Turn on autocommit in your client |
 
-Native Postgres templates are database-administration primitives. PGSandbox task sandboxes are agent-workflow primitives.
+## Template database or a separate sandbox?
 
-That does not make the native feature bad. It means the safety boundary is different. A native template optimizes database creation. A task sandbox optimizes who gets access, what they can run, how much output comes back, and what happens when the task ends.
+A template database gives each test its own data. Everything else on the server is still shared.
 
-## What Postgres template databases are good at
+| | Copy of a template database | Copy of a whole cluster |
+| --- | --- | --- |
+| Tables and rows | Separate | Separate |
+| Roles and passwords | Shared | Separate |
+| Server settings, connection limit | Shared | Separate |
+| Needs `CREATEDB` | Yes | No, the test role never creates databases |
+| Speed | Faster: one database is copied | Slower: a new server starts |
+| Cleanup | You drop it | You delete it, or it expires |
 
-A Postgres template database is good when the source state is trusted, stable, and managed by someone who understands the database server.
+Choose a template database when you trust the code and want a fresh copy for each test. Our [timings for four ways to reset a test database](/blog/reset-postgres-database-between-tests) show what each copy costs.
 
-The official template database docs explain that `template1` is copied when creating a new database by default, and that objects added to `template1` appear in later databases created from it (https://www.postgresql.org/docs/current/manage-ag-templatedbs.html). That can be useful for local conventions such as extensions, helper functions, or known baseline objects that every database should start with.
+Choose a separate cluster when the work might create roles, change settings or use up connections. Coding agents and parallel CI jobs often do. Giving an agent `CREATEDB` on a shared server also lets it create databases there without limit, and the default `CONNECT` rule lets it reach the others.
 
-PostgreSQL also exposes two important catalog controls: `datistemplate` and `datallowconn`. The docs describe `datistemplate` as marking whether a database may be used as a template by users with `CREATEDB`, and `datallowconn` as controlling whether new connections are allowed (https://www.postgresql.org/docs/current/manage-ag-templatedbs.html). Those controls are useful, but they are administrator controls, not agent proof controls.
+PGSandbox works at the cluster level. You build a template once from your SQL files, and each run gets its own PostgreSQL server that is deleted within three hours. There are two ways to use it:
 
-The native template path fits cases like:
+- **Hosted**, by [invitation](/waitlist) during the beta. Agents start databases through the [MCP server](/docs/mcp), and CI uses the [API](/docs/api).
+- **On your own Linux machine**, with the free, open-source [runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md):
 
-1. A local developer wants every new database to include a trusted extension.
-2. A database operator maintains a golden local baseline.
-3. A test harness creates many databases from a known static state on one server.
-4. The copying role is trusted with database creation authority.
+```bash
+./pgsandbox build shop-v1 schema.sql seed.sql
+run=$(./pgsandbox create shop-v1 --ttl 900)
+id=$(jq -r .id <<<"$run")
+trap './pgsandbox delete "$id"' EXIT
+export DATABASE_URL=$(jq -r .url <<<"$run")   # never log it
+npm test
+```
 
-In those cases, a template database can be a clean Postgres-native answer. It is simple, close to the server, and does not require a separate artifact store.
-
-## Where native templates get awkward for agent work
-
-Native Postgres templates become awkward when the workflow owner is a coding agent instead of a database operator.
-
-The first issue is authority. PostgreSQL says creating a database requires superuser or `CREATEDB` privilege (https://www.postgresql.org/docs/current/sql-createdatabase.html). If an agent can freely create databases from arbitrary templates, it has lifecycle authority. That may be acceptable inside a tightly controlled local harness, but it should not be the same credential the agent uses for task SQL.
-
-The second issue is source control. A template database is live server state. If someone changes it, later databases inherit the change. That can be useful for a managed baseline, but it can make agent proof harder to reproduce unless the workflow also records which template state was used.
-
-The third issue is connection pressure. No other session can be connected to the source database while it is being copied, and this applies to both copy strategies, `WAL_LOG` and `FILE_COPY` ([PostgreSQL docs](https://www.postgresql.org/docs/current/sql-createdatabase.html)). On PostgreSQL 17.12, each one failed with error `55006` while a session was open. The [database reset guide](/blog/reset-postgres-database-between-tests) shows how to copy a template safely between tests. That matters when a "template" is not a sealed baseline but a database people or agents might still be touching.
-
-The fourth issue is cleanup. PostgreSQL `DROP DATABASE` removes the database, but it cannot be run while connected to the target database (https://www.postgresql.org/docs/current/sql-dropdatabase.html). Native Postgres gives you the primitive. It does not, by itself, give an agent workflow a metadata-backed cleanup policy, owner labels, TTLs, or a refusal to delete untracked resources.
-
-For human DBAs, those are normal operational concerns. For coding agents, they are exactly where the workflow needs guardrails.
-
-## What a task sandbox adds
-
-A task sandbox adds a workflow boundary around the database primitive.
-
-PGSandbox creates one database and one scoped login role for a task. The [architecture docs](https://pgsandbox.dev/docs/architecture/) describe the resource model: database id, profile name, database name, role name, encrypted role password, owner, purpose, labels, created timestamp, expiry timestamp, and deleted timestamp.
-
-That metadata matters because agent work gets interrupted. A human can close a terminal and remember what happened. An MCP client may crash, lose context, or open a PR before cleanup. A sandbox with TTL metadata is easier to inspect and clean up later than a manually named database.
-
-The role boundary matters too. PGSandbox uses the admin connection for lifecycle operations, then runs task SQL through the generated sandbox role. That keeps the dangerous authority in the server workflow instead of handing it to the model as a general-purpose connection string.
-
-For a coding agent, the useful proof record is:
-
-1. Which sandbox database was created.
-2. Which scoped role executed the task SQL or migration command.
-3. Which source state was loaded.
-4. What bounded command or SQL output came back.
-5. What schema changed.
-6. Whether cleanup succeeded or TTL cleanup remains.
-
-That is the same proof loop described in the [Postgres test database guide](https://pgsandbox.dev/blog/how-to-create-postgres-test-database-agent-sql/) and the [database migration testing workflow](https://pgsandbox.dev/blog/database-migration-testing-agent-pr/). The task sandbox is not just a database. It is a database plus enough metadata for a reviewer to trust the work.
-
-## How PGSandbox local templates differ from native templates
-
-PGSandbox local templates are deliberately not native Postgres template databases.
-
-The [architecture notes](https://pgsandbox.dev/docs/architecture/) define local templates as `pg_dump` artifacts plus JSON metadata under PGSandbox's managed state directory. A template can only be created from a live PGSandbox-owned sandbox found in metadata. Restoring a template creates a fresh tracked sandbox with its own role, TTL, owner, and labels.
-
-That shape is slower than a direct native template copy in some cases, but it gives the agent workflow a cleaner boundary:
-
-- The template source has to be a tracked PGSandbox sandbox.
-- The artifact has metadata: source sandbox id, owner, Postgres version, size estimate, notes, and a privacy warning.
-- The restored database is still a new sandbox with its own role and expiry.
-- If restore fails, PGSandbox attempts to delete the newly created sandbox.
-
-The implementation uses the same conservative dump/restore posture as cloning. In `rust-src/postgres.rs`, template creation calls `pg_dump` with custom format plus `--no-owner` and `--no-privileges`. Template restore calls `pg_restore` with `--no-owner`, `--no-privileges`, `--exit-on-error`, and `--single-transaction`.
-
-Those flags are intentionally boring. The official `pg_dump` docs describe custom-format archives as flexible archives that can be restored with `pg_restore` (https://www.postgresql.org/docs/current/app-pgdump.html). The `pg_restore` docs describe `--single-transaction`, `--exit-on-error`, `--no-owner`, and `--no-privileges` as restore controls (https://www.postgresql.org/docs/current/app-pgrestore.html). PGSandbox uses them to make a local template artifact easier to restore into a scoped sandbox role.
-
-## When to use a native Postgres template database
-
-Use a native Postgres template database when the server-level copy primitive is the main thing you need.
-
-Good cases include:
-
-1. You operate the local Postgres server directly.
-2. The template is static and intentionally maintained.
-3. The users creating databases are trusted with `CREATEDB`.
-4. You want Postgres-native behavior without a separate artifact lifecycle.
-5. You do not need task-level owner labels, TTLs, proof records, or scoped agent roles.
-
-For example, a platform team might maintain a local `template_app_test` database that includes common extensions and baseline schemas. A trusted script can create test databases from it quickly. That is a reasonable use of native templates if the team owns the operational rules around updates and cleanup.
-
-The important condition is trust. A native template is not a permission model for an agent. It is a source database for `CREATE DATABASE`.
-
-## When to use a PGSandbox task sandbox
-
-Use a PGSandbox task sandbox when the database exists because an agent needs to prove something.
-
-Good cases include:
-
-1. The agent generated a migration and needs a before/after schema diff.
-2. The agent wrote SQL that should run against realistic Postgres constraints.
-3. The task needs a seeded bug-reproduction state.
-4. The reviewer needs a compact proof record in the PR body.
-5. Cleanup should target only resources the workflow created.
-6. The agent should not receive the lifecycle admin credential.
-
-For empty work, start with `create_database`. For source-shaped work, use `clone_database` or a schema-only clone. For repeated seeded states, create a sandbox, seed it through the repo's normal command, create a local template artifact, and restore that artifact into a fresh sandbox for each later task.
-
-That is the useful hybrid. You can keep a reusable state without letting the agent treat a live template database as its workspace.
-
-## A reusable seeded-state workflow for agents
-
-Here is the practical pattern for repeatable agent QA:
-
-1. Create a fresh sandbox with `create_database`.
-2. Run migrations and seed commands through the repo's real workflow.
-3. Validate the state with bounded `run_sql` checks.
-4. Create a local template with `create_template_from_sandbox`.
-5. For each new task, call `create_sandbox_from_template`.
-6. Run the agent's migration, SQL, or bug reproduction against the new sandbox.
-7. Capture proof and delete the sandbox.
-
-The [MCP tool contract](https://pgsandbox.dev/docs/mcp-tools/) supports that loop directly. Its template-tool section documents the JSON inputs for `create_template_from_sandbox` and `create_sandbox_from_template`, including `templateName`, `nameHint`, `ttlMinutes`, and `owner` fields.
-
-This works best for small to medium local states: a baseline schema, a few fixture accounts, a reproduced bug shape, or a post-migration known-good state. It is not a production-data import workflow. PGSandbox's template warning is explicit: do not create templates from production or sensitive data unless you have sanitized it.
-
-When the reusable state becomes the baseline for a migration task, pair it with a named schema checkpoint. The [Postgres schema snapshots for agent migration reviews](https://pgsandbox.dev/blog/postgres-schema-snapshots-agent-migration-reviews/) guide shows how to restore a known state into a fresh sandbox, capture the before snapshot, run the migration command, and turn the schema diff into review evidence.
-
-## Common mistakes
-
-The first mistake is treating a native template database as safe just because it is temporary. If an agent can create databases from a sensitive template, the data boundary is already broken.
-
-The second mistake is using the same powerful connection for lifecycle and task SQL. Use lifecycle authority to create or restore the database. Give the agent a scoped task role for the work.
-
-The third mistake is letting a reusable state become invisible. A template should have a name, source, owner, Postgres version, and notes. Otherwise every "fresh" database may inherit a mystery fixture.
-
-The fourth mistake is optimizing only for copy speed. Fast setup is useful, but reviewer trust comes from the proof: what ran, where it ran, what changed, and how cleanup was handled.
-
-The fifth mistake is forgetting that restore compatibility is real. A dump artifact depends on Postgres versions, extensions, and restore flags. If a template restore fails, the workflow should surface the error and clean up the partial sandbox.
+You can also use both: one cluster per job, and [a fast reset](/blog/reset-postgres-database-between-tests) between the tests inside it. Template databases do not work inside a runner copy, because its role cannot create databases.
 
 ## FAQ
 
-### Is a Postgres template database the same as a database sandbox?
+### Is a template database linked to its copies?
 
-No. A Postgres template database is a source database copied by `CREATE DATABASE ... TEMPLATE`. A database sandbox is an isolated working database with a lifecycle boundary. For agent work, a useful sandbox also has a scoped role, metadata, TTL, bounded output, and cleanup.
+No. It is a full copy made at that moment. Later changes to either one do not reach the other.
 
-### Should coding agents use native Postgres templates directly?
+### Can I use a production database as a template?
 
-Usually not as their primary interface. Native templates are useful for trusted scripts and database operators. Coding agents are safer when they ask a narrow tool to create or restore a sandbox, then run task SQL through a scoped role.
+It is possible on the same server and usually a bad idea. You would have to disconnect every user first, and the copy would hold real customer data. Build the template from your migrations and synthetic rows.
 
-### Are PGSandbox templates copy-on-write branches?
+### Can several copies be made at the same time?
 
-No. PGSandbox local templates are `pg_dump` artifacts plus metadata. Restoring one creates a fresh tracked sandbox. The [database branching comparison](https://pgsandbox.dev/blog/database-branching-vs-postgres-sandboxes/) covers the difference between environment-oriented branching and task-oriented sandboxes.
+Yes. We started eight copies of one template at once and all eight succeeded. Sessions on the source block a copy. Other copies do not.
 
-### Can I use both native templates and PGSandbox?
+### Can I copy a template to another server?
 
-Yes, if the responsibility is clear. A database operator can maintain native server templates. PGSandbox can still create task sandboxes, scoped roles, proof records, and cleanup around agent work. For most agent QA loops, PGSandbox local templates are the cleaner reusable-state layer because they restore into tracked sandboxes.
+No. `CREATE DATABASE` works within one server. Use `pg_dump` and `pg_restore` to move a database between servers.
 
-### What is the safest default for seeded agent tests?
+## How we tested
 
-The safest default is a small, sanitized seeded state restored into a fresh task sandbox. Keep the reusable artifact local, document what it contains, give each agent task its own role and TTL, and delete the sandbox when the proof is captured.
+On December 24, 2026, we ran every command on this page on PostgreSQL 17.12 on Linux, in a throwaway cluster, except the npm line. The cluster example ran on the PGSandbox runner. We did not test other PostgreSQL versions or the hosted service for this guide. The rules for `template0`, `CREATEDB` and `IS_TEMPLATE` also match the [PostgreSQL documentation](https://www.postgresql.org/docs/current/manage-ag-templatedbs.html).

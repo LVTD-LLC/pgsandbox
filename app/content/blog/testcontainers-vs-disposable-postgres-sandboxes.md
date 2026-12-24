@@ -58,7 +58,7 @@ PGSandbox gives each run a fresh PostgreSQL cluster copied from a template. In P
 
 There are two ways to run it:
 
-1. The open-source [runner](https://github.com/LVTD-LLC/pgsandbox), a single Python script called `./pgsandbox`. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and the PostgreSQL server tools. `PGBIN` points at those tools and defaults to `/usr/lib/postgresql/17/bin`. The runner's CI covers PostgreSQL 16, 17 and 18.
+1. The open-source [runner](https://github.com/LVTD-LLC/pgsandbox), a single Python script called `./pgsandbox`. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and the PostgreSQL server tools. `PGBIN` points at those tools and defaults to `/usr/lib/postgresql/17/bin`. The runner's CI covers PostgreSQL 13 to 18.
 2. The hosted API at pgsandbox.dev, currently in beta, used through the `./pg-cloud` wrapper in the same repo.
 
 The differences from Testcontainers are on the setup side:
@@ -76,7 +76,7 @@ export PGBIN=/usr/lib/postgresql/17/bin
 ./pgsandbox build orders-v1 migrations/*.sql seed.sql --extension pgcrypto
 ```
 
-Each SQL file runs in its own `psql` session with `ON_ERROR_STOP`, in order, as the non-superuser `sandbox` role. Extensions are created first, as superuser. The runner accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp` for `--extension`, provided the server packages are installed. The [templates guide](/docs/templates) covers naming and versioning.
+Each SQL file runs in its own `psql` session with `ON_ERROR_STOP`, in order, as the non-superuser `sandbox` role. Extensions are created first, as superuser. The runner accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp` for `--extension`, provided the server packages are installed. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers setup.
 
 Then create one copy per test run:
 
@@ -106,7 +106,7 @@ The runner has three layers:
 * * * * * /opt/pgsandbox/pgsandbox reap
 ```
 
-Templates persist until you remove them. The [expiry docs](/docs/expiry) cover the details.
+Templates persist until you remove them. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers the details.
 
 ## Migrations: replay every run, or build once
 
@@ -161,7 +161,7 @@ The beta has firm limits: 3 live databases and 5 stored templates per account, 1
 | --- | --- | --- |
 | Unit of isolation | Full server in a container | Full cluster copied from a template |
 | Runtime needed | Docker-compatible container runtime | Linux, Python 3, coreutils, PostgreSQL server tools; or the hosted beta |
-| Version choice | Image tag in code | `PGBIN` on the runner; `--version` 16, 17 or 18 when hosted |
+| Version choice | Image tag in code | `PGBIN` on the runner; `--version` 13 to 18 when hosted |
 | Starting state | Empty server; tests apply schema | Template with migrations and seed applied |
 | Connection | Read from the container object | `DATABASE_URL` from `create` or set by `pg-cloud` |
 | Login role | Usually superuser | Non-superuser `sandbox` |
@@ -174,7 +174,7 @@ The beta has firm limits: 3 live databases and 5 stored templates per account, 1
 - **Trusted single account.** The runner is built for one trusted Linux account with trusted inputs. It is not a multi-tenant service for untrusted code. Use synthetic data only, never production data or secrets.
 - **Extensions.** The runner accepts four extensions. The hosted beta accepts six.
 - **No extra services.** Keep Testcontainers for tests that need more than Postgres.
-- **Agents.** The MCP endpoint at pgsandbox.dev currently has only a `get_account` tool. It does not create databases. To give a trusted agent a database, create a short-lived run with the runner and pass it the connection string. The [MCP docs](/docs/mcp) describe what exists today.
+- **Agents.** The hosted [MCP server](/docs/mcp) lets an agent build a template, start a database from it and delete it. It does not run SQL itself. On the runner, create a short-lived run and pass a trusted agent the connection string.
 
 ## Using both
 
@@ -202,4 +202,4 @@ Testcontainers for Java can keep containers running between executions, but the 
 
 ### Where do I start?
 
-Read [getting started](/docs/getting-started), build a template from your migration files, and wrap one test command with `create`, `trap` and `delete`. To try the hosted beta, [sign up](/sign-up) for an API key.
+Follow the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md), build a template from your migration files, and wrap one test command with `create`, `trap` and `delete`. The hosted beta is by invitation: [join the waitlist](/waitlist).

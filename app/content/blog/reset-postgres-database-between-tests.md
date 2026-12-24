@@ -243,7 +243,7 @@ export DATABASE_URL=$(jq -r .url <<<"$run")   # never log it
 pytest -q
 ```
 
-Here `reset.sql` holds the function from section 3. The `sandbox` role is not a superuser, so your tests run `SET app.allow_reset = 'on'` on their own connection before calling it. Rollback, `DELETE` and `TRUNCATE` all work in a copy. Template databases do not, because the role cannot create databases. [Getting started](/docs/getting-started) covers installation, and [running integration tests in a disposable database](/blog/run-integration-tests-disposable-postgres-database) covers shards and CI.
+Here `reset.sql` holds the function from section 3. The `sandbox` role is not a superuser, so your tests run `SET app.allow_reset = 'on'` on their own connection before calling it. Rollback, `DELETE` and `TRUNCATE` all work in a copy. Template databases do not, because the role cannot create databases. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers installation, and [running integration tests in a disposable database](/blog/run-integration-tests-disposable-postgres-database) covers shards and CI.
 
 ## Common errors
 

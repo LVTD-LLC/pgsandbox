@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-08-03"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Test PostgreSQL triggers by checking the installed definition, exercising every intended firing path, asserting the exact base-row and side-effect state, proving rollback removes both, and testing rejected input by SQLSTATE. Run the proof against the repository's real migration in a disposable database, then delete the database.
 

@@ -112,27 +112,27 @@ What each step does:
 - **build** creates a template cluster, creates the requested extensions as superuser, then runs each SQL file in order in its own `psql` session with `ON_ERROR_STOP`, as the `sandbox` role. Extensions on the runner are limited to `pgcrypto`, `citext`, `hstore`, and `uuid-ossp`. A template name cannot be rebuilt, so a changed migration, fixture, extension list, or major version gets a new name such as `orders-v2`.
 - **create** copies the stopped template cluster with `cp -a --reflink=auto`, which is copy-on-write on filesystems that support reflinks and a full copy otherwise. It starts a dedicated `postgres` process with no TCP listener, only a private Unix socket, and sets a random password for the `sandbox` login role. That role owns the `postgres` database but is not a superuser.
 - **delete** stops and removes the run. The `trap` makes that happen even when tests fail.
-- **TTL.** Every run expires. `--ttl` accepts 1 to 10800 seconds and defaults to three hours. A detached timer deletes the run at its deadline, and a cron entry for `./pgsandbox reap` catches runs left behind by reboots. The [expiry docs](/docs/expiry) cover the setup.
+- **TTL.** Every run expires. `--ttl` accepts 1 to 10800 seconds and defaults to three hours. A detached timer deletes the run at its deadline, and a cron entry for `./pgsandbox reap` catches runs left behind by reboots. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers the setup.
 
 Because each run is a whole cluster, two runs share nothing but the template they started from. In our test, deleting every row in one copy left the other copy with its two fixture rows. Inside a run, `current_user` is `sandbox`, the role is not a superuser, and `CREATE DATABASE` fails with `permission denied to create database`.
 
-The [getting started guide](/docs/getting-started) walks through installation, and the [templates docs](/docs/templates) cover naming and versioning. To run sandboxes on a separate machine for a team, see [self-hosting](/docs/self-hosting).
+The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers installation, naming and running sandboxes on a separate machine for a team.
 
 ### The hosted API
 
-There is also a hosted API at pgsandbox.dev, currently in beta. The `./pg-cloud` wrapper in the same repo needs `uv` and an API key from your account settings:
+There is also a hosted API at pgsandbox.dev, currently in beta and [by invitation](/waitlist). The `./pg-cloud` wrapper in the same repo needs `uv` and an API key from your account settings:
 
 ```bash
 ./pg-cloud --template orders-v1 --ttl 900 -- npm test
 ```
 
-The wrapper provisions a database, sets `DATABASE_URL` and the libpq variables for the child command, connects to it through an authenticated WebSocket over HTTPS rather than a public database port, and requests deletion even if the tests fail. It supports PostgreSQL 16, 17, and 18. Beta limits are 3 live databases and 5 stored templates per account, and running databases may be lost during maintenance. The [API docs](/docs/api) have the details.
+The wrapper provisions a database, sets `DATABASE_URL` and the libpq variables for the child command, connects to it through an authenticated WebSocket over HTTPS rather than a public database port, and requests deletion even if the tests fail. It supports PostgreSQL 13 to 18. Beta limits are 3 live databases and 5 stored templates per account, and running databases may be lost during maintenance. The [API docs](/docs/api) have the details.
 
 ### Agents and MCP
 
 For an agent, the sandbox is the same thing it is for a test suite: a short-lived `DATABASE_URL` from the runner, created for one task and deleted afterwards. Give it to an agent you already trust to run code in that environment, set a TTL that matches the task, and keep the data synthetic.
 
-PGSandbox has an [MCP endpoint](/docs/mcp), but today it only exposes a tool that checks your account. It does not create databases or run SQL.
+An agent can also start its own. The hosted [MCP server](/docs/mcp) has tools to build a template, start a database from it, list running databases and delete them. It does not run SQL itself: the agent connects through the `./pg-cloud` wrapper or a WebSocket.
 
 ### Limits
 

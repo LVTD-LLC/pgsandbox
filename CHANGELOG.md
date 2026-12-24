@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-24
+
+- Correct 45 blog posts after the hosted relaunch: runner links now open the runner guide, the MCP server is described with its database tools, and supported PostgreSQL versions read 13 to 18.
+- Rewrite the template database guide: what a copy includes and leaves out, the open-connections error, updating a template, and when to copy a whole cluster.
+
 ## 2026-12-23
 
 - Fix the waitlist bot check not appearing after typing: the widget is now drawn as soon as Cloudflare's script loads.

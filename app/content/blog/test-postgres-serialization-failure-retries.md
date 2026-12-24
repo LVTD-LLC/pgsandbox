@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-25"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 When PostgreSQL returns SQLSTATE `40001`, retry the complete transaction from a fresh snapshot. Catch the error around the whole unit of work, roll back, rerun every decision-making read and write, and trust the result only after commit. Retrying the last statement can reuse a decision made from the aborted transaction's stale view.
 

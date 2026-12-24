@@ -302,7 +302,7 @@ export DATABASE_URL=$(jq -r .url <<<"$run")       # never log it
 uv run --with 'psycopg[binary]' python tests/partial_index_proof.py
 ```
 
-`build` runs each migration file in order as the non-superuser `sandbox` role and stops on the first error, so the template holds the real migration, not a copy of it. `create` copies the stopped template cluster, starts it on a private Unix socket with no TCP listener, and prints the connection URL. The `trap` deletes the run whether the test passes or fails. If the script dies before that, `--ttl` (default three hours) deletes the run at its deadline, and a `pgsandbox reap` cron entry covers reboots. See [expiry](/docs/expiry) for details.
+`build` runs each migration file in order as the non-superuser `sandbox` role and stops on the first error, so the template holds the real migration, not a copy of it. `create` copies the stopped template cluster, starts it on a private Unix socket with no TCP listener, and prints the connection URL. The `trap` deletes the run whether the test passes or fails. If the script dies before that, `--ttl` (default three hours) deletes the run at its deadline, and a `pgsandbox reap` cron entry covers reboots. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) for details.
 
 Template names cannot be rebuilt. When the migration changes, for example to add a `retrying` status, build `jobs-v2`. Each copy is independent, so a failed run cannot leak rows into the next one. Because a run is a whole cluster, `plan_cache_mode` and other settings stay inside that run.
 
@@ -319,7 +319,7 @@ To run without local PostgreSQL, the hosted beta at pgsandbox.dev uses the same 
   uv run --with 'psycopg[binary]' python tests/partial_index_proof.py
 ```
 
-The beta allows three live databases and five stored templates per account. See the [API docs](/docs/api) for its other limits. The PGSandbox MCP endpoint currently exposes only account information and does not create databases. To give a trusted agent a database, hand it a short-lived URL from the runner. [Getting started](/docs/getting-started) and [templates](/docs/templates) cover setup.
+The beta allows three live databases and five stored templates per account. See the [API docs](/docs/api) for its other limits. A coding agent can build templates and start databases through the [MCP server](/docs/mcp), or you can hand a trusted agent a short-lived URL from the runner. [Getting started](/docs/getting-started) and [templates](/docs/templates) cover setup.
 
 ## Read a failure
 

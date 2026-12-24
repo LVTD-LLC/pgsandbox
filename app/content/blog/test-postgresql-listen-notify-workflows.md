@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-08-24"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Test PostgreSQL `LISTEN`/`NOTIFY` workflows with two independent connections and explicit transaction checkpoints. Register the listener before sending, prove that committed notifications arrive, prove that rolled-back notifications do not, assert the channel and payload, test duplicate folding, and put a deadline around every wait.
 
