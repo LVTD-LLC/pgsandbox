@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-23"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Postgres deadlock testing needs two independent connections, explicit coordination, and assertions about the error and the resulting database state. Force the connections to acquire the same locks in opposite order, expect exactly one `40P01` deadlock victim, verify the other transaction commits, and run the whole test in a disposable database with a bounded outer timeout.
 

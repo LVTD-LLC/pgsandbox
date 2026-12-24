@@ -84,13 +84,13 @@ Some notes on how it behaves:
 
 - **Template.** `./pgsandbox build` runs each SQL file in order in its own `psql` session with `ON_ERROR_STOP`, as the `sandbox` role. A template name can't be rebuilt, so the name includes the `main` commit. The `if` block reuses an existing template and fails on any other build error. Each new commit on `main` gets a new template.
 - **Copy.** `./pgsandbox create` copies the stopped template cluster and starts a private PostgreSQL for it, reachable only through a Unix socket. It prints JSON with `id`, `url` and `expires`. You connect as `sandbox`, a non-superuser that owns the `postgres` database.
-- **Cleanup.** The `trap` deletes the copy when the script exits, including when a migration fails. `--ttl 1800` is a backstop: a timer deletes the run after 30 minutes even if the script is killed. The default TTL is three hours and the maximum is 10800 seconds. On long-lived machines, also run `./pgsandbox reap` from cron so expired runs are removed after a reboot. See [expiry](/docs/expiry).
+- **Cleanup.** The `trap` deletes the copy when the script exits, including when a migration fails. `--ttl 1800` is a backstop: a timer deletes the run after 30 minutes even if the script is killed. The default TTL is three hours and the maximum is 10800 seconds. On long-lived machines, also run `./pgsandbox reap` from cron so expired runs are removed after a reboot. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 - **Restrict key.** Since PostgreSQL 17.6, `pg_dump` writes `\restrict` and `\unrestrict` lines with a random key into plain-text dumps, as part of the fix for CVE-2025-8714 ([17.6 release notes](https://www.postgresql.org/docs/17/release-17-6.html)). Two dumps of the same unchanged database then differ on those lines. `--restrict-key` sets a fixed key ([pg_dump docs](https://www.postgresql.org/docs/17/app-pgdump.html)). If your `pg_dump` doesn't accept the flag, filter those lines out before diffing.
 - **Versions.** Use a `pg_dump` at least as new as the server. `pg_dump` "cannot dump from PostgreSQL servers newer than its own major version" ([pg_dump docs](https://www.postgresql.org/docs/17/app-pgdump.html)). Taking it from `$PGBIN` keeps the two in step.
 
 If your migration tool keeps its own history table (Rails, Django, Prisma, Flyway and others do), a template built from raw SQL won't have those rows, and the tool will try to apply everything again. In that case build the template from SQL that includes the history table, or run the tool's own migrate command against the copy for both steps. Keep the same principle: the "before" state comes from `main`.
 
-The runner is built for a single trusted Linux account and trusted inputs. It's a good fit for your own CI or a trusted agent's machine, not for running untrusted code. Use synthetic seed data only, never production rows or secrets. [Templates](/docs/templates) covers naming and the allowed extensions (`pgcrypto`, `citext`, `hstore`, `uuid-ossp`).
+The runner is built for a single trusted Linux account and trusted inputs. It's a good fit for your own CI or a trusted agent's machine, not for running untrusted code. Use synthetic seed data only, never production rows or secrets. It accepts four extensions: `pgcrypto`, `citext`, `hstore` and `uuid-ossp`. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers setup.
 
 ## What the diff looked like
 
@@ -203,9 +203,9 @@ If you don't want to run Linux machines for this, the [hosted API](/docs/api) (c
 ./pg-cloud --template orders-v1 --ttl 900 -- ./dump-migrate-dump.sh
 ```
 
-Here `dump-migrate-dump.sh` stands for steps 3 to 5 of the script above. Hosted templates are uploaded as plain SQL through `POST /api/v1/templates`. The beta allows three live databases and five stored templates per account, with 320 MiB of temporary storage per cluster. Running databases can be lost during maintenance, and the data should be synthetic. Your local `pg_dump` must be at least the server's major version (16, 17 or 18). We haven't tested this path for this post. See [getting started](/docs/getting-started).
+Here `dump-migrate-dump.sh` stands for steps 3 to 5 of the script above. Hosted templates are uploaded as plain SQL through `POST /api/v1/templates`. The beta allows three live databases and five stored templates per account, with 320 MiB of temporary storage per cluster. Running databases can be lost during maintenance, and the data should be synthetic. Your local `pg_dump` must be at least the server's major version (13 to 18). We haven't tested this path for this post. See [getting started](/docs/getting-started).
 
-The PGSandbox [MCP endpoint](/docs/mcp) currently has only a `get_account` tool and doesn't create databases. To let an agent run this workflow, run the script for it, or give a trusted agent a short-lived URL from `./pgsandbox create`.
+The PGSandbox [MCP server](/docs/mcp) lets an agent build a template and start or delete a database, but it doesn't run SQL or dump schemas. To let an agent run this whole workflow, run the script for it, or give a trusted agent a short-lived URL from `./pgsandbox create`.
 
 ## Where this fits
 

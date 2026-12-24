@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-31"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Test PostgreSQL foreign key cascades by inspecting the installed constraint, mutating one known parent graph, and querying every affected table before and after rollback. A useful test proves the intended descendants change, unrelated rows survive, invalid references still fail with SQLSTATE `23503`, and the complete operation remains transactional.
 

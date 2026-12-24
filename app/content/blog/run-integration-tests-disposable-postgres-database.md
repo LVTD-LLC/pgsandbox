@@ -25,7 +25,7 @@ Each PGSandbox run is a separate PostgreSQL cluster copied from a stopped templa
 
 ## Build the template once
 
-The runner is a single Python script. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and PostgreSQL server tools. Set `PGBIN` to the server binary directory (the default is `/usr/lib/postgresql/17/bin`). Follow [self-hosting](/docs/self-hosting) for the account setup.
+The runner is a single Python script. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and PostgreSQL server tools. Set `PGBIN` to the server binary directory (the default is `/usr/lib/postgresql/17/bin`). Follow the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) for the account setup.
 
 Write your schema and synthetic fixtures as plain SQL, then build a named template:
 
@@ -36,7 +36,7 @@ export PGBIN=/usr/lib/postgresql/17/bin
 
 The files run in order, each in its own `psql` session with `ON_ERROR_STOP`, as the non-superuser `sandbox` role. To add extensions, pass `--extension` once per extension. The runner accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp`, and creates them first, as superuser. Their server packages must be installed.
 
-A template name cannot be rebuilt. If you change a migration, a fixture, an extension or the PostgreSQL major version, build under a new name such as `orders-v2`. More detail is in [templates](/docs/templates).
+A template name cannot be rebuilt. If you change a migration, a fixture, an extension or the PostgreSQL major version, build under a new name such as `orders-v2`. More detail is in the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Use synthetic data only. Do not copy production records or secrets into a template.
 
@@ -69,7 +69,7 @@ Run your migrations in the template, not in each test run. The point of the temp
 * * * * * /opt/pgsandbox/pgsandbox reap
 ```
 
-If you use a custom `PGSANDBOX_HOME`, give cron the same absolute directory. Templates are never reaped. Pick a TTL that covers the slowest normal run plus time to inspect a failure. The [TTL guide](/blog/postgres-sandbox-ttl-values/) and [expiry docs](/docs/expiry) cover the trade-offs.
+If you use a custom `PGSANDBOX_HOME`, give cron the same absolute directory. Templates are never reaped. Pick a TTL that covers the slowest normal run plus time to inspect a failure. The [TTL guide](/blog/postgres-sandbox-ttl-values/) and the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) cover the trade-offs.
 
 To keep a failed database for inspection, leave out the `trap` and run `./pgsandbox delete ID` when you are done. The TTL still removes it if you forget.
 
@@ -245,7 +245,7 @@ We could not test the hosted API for this post. The beta limits are three live d
 - **Synthetic data only**, locally and hosted.
 - **Runner extensions** are pgcrypto, citext, hstore and uuid-ossp.
 - **Same machine.** The URL points at a local Unix socket. For a remote worker your team controls, the repository has `pg-run` over SSH socket forwarding (see the README).
-- **MCP is account-only.** The endpoint at `pgsandbox.dev/mcp` has a single `get_account` tool and does not create databases (see [MCP](/docs/mcp)). To give a trusted agent a database, create a short-lived copy with the runner and hand it the URL.
+- **MCP manages databases, not SQL.** An agent connected to the hosted [MCP server](/docs/mcp) can build a template, start a database and delete it. Your test command still makes the connection. With the runner, create a short-lived copy and hand a trusted agent the URL.
 
 ## Troubleshooting
 

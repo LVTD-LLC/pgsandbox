@@ -299,9 +299,9 @@ uv run --with 'psycopg[binary]' python tests/generated_column_proof.py
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/trigger_proof.sql
 ```
 
-`build` runs each migration file in order as the non-superuser `sandbox` role and stops on the first error, so a generation expression that PostgreSQL rejects fails the build before any behavior test runs. `create` copies the stopped template cluster, starts it on a private Unix socket with no TCP listener, and prints the connection URL. The `trap` deletes the run whether the tests pass or fail. If the script dies first, `--ttl` (default three hours) deletes the run at its deadline. See [expiry](/docs/expiry) for the cron fallback.
+`build` runs each migration file in order as the non-superuser `sandbox` role and stops on the first error, so a generation expression that PostgreSQL rejects fails the build before any behavior test runs. `create` copies the stopped template cluster, starts it on a private Unix socket with no TCP listener, and prints the connection URL. The `trap` deletes the run whether the tests pass or fail. If the script dies first, `--ttl` (default three hours) deletes the run at its deadline. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) for the cron fallback.
 
-For the version matrix, build one template per major by pointing `PGBIN` at that major's server binaries, for example `orders-v1-pg17` and `orders-v1-pg18`. Template names cannot be rebuilt, so a changed migration also needs a new name. The runner's CI covers PostgreSQL 16, 17 and 18.
+For the version matrix, build one template per major by pointing `PGBIN` at that major's server binaries, for example `orders-v1-pg17` and `orders-v1-pg18`. Template names cannot be rebuilt, so a changed migration also needs a new name. The runner's CI covers PostgreSQL 13 to 18, but generated columns need 12 or later and virtual ones need 18.
 
 Limits to know:
 
@@ -309,7 +309,7 @@ Limits to know:
 - The `sandbox` role is not a superuser and cannot run `CREATE DATABASE`.
 - Template extensions are limited to pgcrypto, citext, hstore and uuid-ossp.
 
-To test a major you have not installed, the hosted beta at pgsandbox.dev offers PostgreSQL 16, 17 and 18 through the `./pg-cloud` wrapper. It sets `DATABASE_URL` for the child command and asks for deletion when the command exits, even if it fails:
+To test a major you have not installed, the hosted beta at pgsandbox.dev offers PostgreSQL 13 to 18 through the `./pg-cloud` wrapper. It sets `DATABASE_URL` for the child command and asks for deletion when the command exits, even if it fails:
 
 ```bash
 ./pg-cloud --version 18 -- sh -c \
@@ -317,7 +317,7 @@ To test a major you have not installed, the hosted beta at pgsandbox.dev offers 
    uv run --with "psycopg[binary]" python tests/generated_column_proof.py'
 ```
 
-The beta allows three live databases and five stored templates per account; the [API docs](/docs/api) list the other limits. The PGSandbox MCP endpoint currently exposes only account information and does not create databases. [Getting started](/docs/getting-started) and [templates](/docs/templates) cover setup.
+The beta allows three live databases and five stored templates per account; the [API docs](/docs/api) list the other limits. A coding agent can build templates and start databases through the [MCP server](/docs/mcp). [Getting started](/docs/getting-started) and [templates](/docs/templates) cover setup.
 
 ### Interpret each failed boundary
 

@@ -132,9 +132,9 @@ npm test
 
 A few details matter for the role model:
 
-- **Template objects are owned by `sandbox`.** `build` runs each SQL file as the `sandbox` role, so tables created by your migrations belong to the same role your tests connect as. Extensions are created first, as superuser, from a short allowed list. See [templates](/docs/templates/).
+- **Template objects are owned by `sandbox`.** `build` runs each SQL file as the `sandbox` role, so tables created by your migrations belong to the same role your tests connect as. Extensions are created first, as superuser, from a short allowed list. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 - **Each run gets a new password.** `create` sets a random SCRAM password for `sandbox` and starts the cluster with no TCP listener, only a private Unix socket. The URL it prints is the credential, so keep it out of logs.
-- **Cleanup removes the whole cluster.** `delete` stops and removes the run, and a timer deletes it at its TTL deadline even if nobody calls `delete`. The TTL ranges from 1 second to three hours. See [expiry](/docs/expiry/).
+- **Cleanup removes the whole cluster.** `delete` stops and removes the run, and a timer deletes it at its TTL deadline even if nobody calls `delete`. The TTL ranges from 1 second to three hours. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers scheduling the fallback cleanup.
 
 ### What the `sandbox` role can and cannot do
 
@@ -192,7 +192,7 @@ A cluster per run removes most of that work. There are no other tenants' databas
 - The runner is Linux only and is built for one trusted account. It is not a boundary against untrusted code or tenants. Use synthetic data, never production data or secrets.
 - The runner accepts the extensions `pgcrypto`, `citext`, `hstore` and `uuid-ossp`.
 - There is also a hosted beta. The `./pg-cloud` wrapper creates a database, sets `DATABASE_URL` for a child command and requests deletion afterwards. It has beta limits, including 3 live databases per account, and running databases may be lost during maintenance. See the [API docs](/docs/api/).
-- The [MCP endpoint](/docs/mcp/) only has a `get_account` tool. It does not create databases. To give a trusted agent database access, hand it a short-lived `DATABASE_URL` from the runner.
+- The hosted service also has an [MCP server](/docs/mcp). An agent can use it to build a template, start a database and delete it. It does not run SQL itself.
 
 ## Common PostgreSQL ROLE vs USER mistakes
 
@@ -243,7 +243,7 @@ A non-superuser login role named `sandbox` that owns the `postgres` database in 
 
 ## Related pages
 
-- [Getting started with PGSandbox](/docs/getting-started/)
+- [Set up the open-source runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md)
 - [Templates](/docs/templates/)
 - [Expiry and cleanup](/docs/expiry/)
 - [Per-sandbox Postgres roles for coding agents](/blog/per-sandbox-postgres-roles-coding-agents/)

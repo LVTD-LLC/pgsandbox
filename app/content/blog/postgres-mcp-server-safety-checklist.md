@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-06-29"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 A Postgres MCP server is safe enough for coding agents only when three things are true: the MCP server exposes a narrow tool surface, the Postgres credentials have a small blast radius, and every task database has a cleanup path. If any one of those is missing, the agent may still be useful, but the database access is running on trust instead of control.
 

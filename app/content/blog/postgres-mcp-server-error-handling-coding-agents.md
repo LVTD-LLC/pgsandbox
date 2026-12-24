@@ -136,7 +136,7 @@ export DATABASE_URL=$(jq -r .url <<<"$run")    # never log it
 uv run --with 'psycopg[binary]' python repro_errors.py
 ```
 
-`--ttl` is in seconds, from 1 to 10800 (the default is three hours). A timer deletes the run at its deadline even if the trap never fires. On a long-lived runner, also schedule `./pgsandbox reap` from cron to catch runs left behind by a reboot. A template name cannot be rebuilt, so when the fixture changes, build `errors-v2`. See [templates](/docs/templates) and [expiry](/docs/expiry).
+`--ttl` is in seconds, from 1 to 10800 (the default is three hours). A timer deletes the run at its deadline even if the trap never fires. On a long-lived runner, also schedule `./pgsandbox reap` from cron to catch runs left behind by a reboot. A template name cannot be rebuilt, so when the fixture changes, build `errors-v2`. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 `repro_errors.py` holds a classifier and one trigger per error. The classifier is the part to copy into your own tooling:
 
@@ -307,9 +307,9 @@ Other limits to know:
 - The runner is Linux only and meant for one trusted account running trusted code. It is not a multi-tenant boundary.
 - Runner templates can enable `pgcrypto`, `citext`, `hstore` and `uuid-ossp`.
 - Use synthetic data only, never production data or secrets.
-- The PGSandbox MCP endpoint has one tool, `get_account`. It does not create databases or run SQL ([MCP docs](/docs/mcp)). To give an agent a database, hand a trusted agent the short-lived `DATABASE_URL` from a runner copy.
+- The PGSandbox [MCP server](/docs/mcp) starts and deletes databases but does not run SQL, so these SQL errors reach the agent through its own client. We did not test that path for this guide.
 
-Tested on 2026-12-18 with PostgreSQL 17.12 through the open-source runner, psql 17 and psycopg 3. To set up the runner, start with [getting started](/docs/getting-started).
+Tested on 2026-12-18 with PostgreSQL 17.12 through the open-source runner, psql 17 and psycopg 3. To set up the runner, follow the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 ## FAQ
 

@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-24"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Postgres connection pool testing should verify two different failures: a request waiting too long for an application-pool client, and an established client becoming unusable after its PostgreSQL backend disappears. This guide uses node-postgres with a deliberately tiny pool, bounded acquisition timeouts, observable pool counters, and a disposable database. Then it verifies that the pool serves a new query after each failure.
 

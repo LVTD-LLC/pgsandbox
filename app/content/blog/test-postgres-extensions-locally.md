@@ -194,4 +194,4 @@ Install the old version with `CREATE EXTENSION name VERSION 'x'`, add data that 
 
 ### Can a coding agent run these tests?
 
-Yes. Give it the URL of one [disposable copy](/docs/getting-started) and the proof script. It can drop the extension or break the schema, and the next copy starts clean. See [templates](/docs/templates) for building one from your own migrations.
+Yes. Give it the URL of one [disposable copy](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) and the proof script. It can drop the extension or break the schema, and the next copy starts clean. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) shows how to build one from your own migrations.

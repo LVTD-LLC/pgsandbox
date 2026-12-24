@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-13"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Use a stable `owner` for the actor or automation lane, then use labels for the repo, branch, task, workflow, and retention reason. That is the safest owner and label policy for shared PGSandbox profiles because `owner` is an exact-match cleanup boundary, while `labels` let you narrow cleanup to the specific work that produced the sandbox.
 

@@ -87,9 +87,9 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/assert_pg17.sql
 npm test
 ```
 
-Each copy is an independent cluster on a private Unix socket with no TCP listener, owned by a non-superuser role with a random password. The `trap` deletes the run whether tests pass or fail. If the process dies first, the TTL (default three hours, at most 10800 seconds) deletes it at the deadline. See [expiry](/docs/expiry) for the cron fallback.
+Each copy is an independent cluster on a private Unix socket with no TCP listener, owned by a non-superuser role with a random password. The `trap` deletes the run whether tests pass or fail. If the process dies first, the TTL (default three hours, at most 10800 seconds) deletes it at the deadline. See the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) for the cron fallback.
 
-In CI, make the major a matrix value rather than a loop inside one job, so each major reports its own pass or failure. The runner's own CI does exactly this: a matrix of 16, 17 and 18, each using the official `postgres:<major>-bookworm` image and `PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin`.
+In CI, make the major a matrix value rather than a loop inside one job, so each major reports its own pass or failure. The runner's own CI does exactly this: a matrix of 13 to 18, each using the official `postgres:<major>-bookworm` image and `PGBIN=/usr/lib/postgresql/$PG_MAJOR/bin`.
 
 Limits to know:
 
@@ -99,7 +99,7 @@ Limits to know:
 
 ## 5. Test a major you have not installed
 
-Installing three majors on every laptop and agent machine is often the real obstacle. The hosted beta at pgsandbox.dev runs PostgreSQL 16, 17 and 18 through the `./pg-cloud` wrapper from the runner repository. It needs [uv](https://docs.astral.sh/uv/) and an API key from Settings, not local server packages:
+Installing three majors on every laptop and agent machine is often the real obstacle. The hosted beta at pgsandbox.dev runs PostgreSQL 13 to 18 through the `./pg-cloud` wrapper from the runner repository. It needs [uv](https://docs.astral.sh/uv/) and an API key from Settings, not local server packages:
 
 ```bash
 ./pg-cloud --version 18 -- sh -c \

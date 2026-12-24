@@ -67,7 +67,7 @@ INSERT INTO orders (customer_id, status, total_cents, discount_cents) VALUES
 
 Use invented values. To learn which cases exist, run read-only counts on production, such as how many emails are null, and copy the shape instead of the rows.
 
-Build both files into a template with the open-source [PGSandbox runner](/docs/getting-started):
+Build both files into a template with the open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md):
 
 ```bash
 export PGBIN=/usr/lib/postgresql/17/bin

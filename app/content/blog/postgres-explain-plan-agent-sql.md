@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-07"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 To review agent-generated SQL with a Postgres EXPLAIN plan, run the query plan inside a disposable sandbox before executing the SQL against shared state. Use `EXPLAIN (FORMAT JSON)` for machine-readable evidence, check the scan and join shape, compare estimated rows against the expected task, and only run bounded SQL proof after the plan matches the intent.
 

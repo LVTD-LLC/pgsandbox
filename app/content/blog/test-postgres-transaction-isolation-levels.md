@@ -6,7 +6,7 @@ author = "PGSandbox Team"
 date = "2026-07-30"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, build a template and create a copy with the [current runner](/docs/getting-started).
+> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
 Test PostgreSQL transaction isolation levels with controlled two-connection schedules, not sleeps or a single happy-path transaction. A useful proof should make Read Committed observe a concurrent commit, make Repeatable Read preserve its earlier snapshot, and make Serializable reject a write-skew result that Repeatable Read allows.
 
