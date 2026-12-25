@@ -245,7 +245,7 @@ We could not test the hosted API for this post. The beta limits are three live d
 - **Synthetic data only**, locally and hosted.
 - **Runner extensions** are pgcrypto, citext, hstore and uuid-ossp.
 - **Same machine.** The URL points at a local Unix socket. For a remote worker your team controls, the repository has `pg-run` over SSH socket forwarding (see the README).
-- **MCP manages databases, not SQL.** An agent connected to the hosted [MCP server](/docs/mcp) can build a template, start a database and delete it. Your test command still makes the connection. With the runner, create a short-lived copy and hand a trusted agent the URL.
+- **MCP does not run your test command.** An agent connected to the hosted [MCP server](/docs/mcp) can build a template, start a database, run SQL in it and delete it. Your test suite still needs its own connection, through `./pg-cloud` for example. With the runner, create a short-lived copy and hand a trusted agent the URL.
 
 ## Troubleshooting
 

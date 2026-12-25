@@ -192,7 +192,7 @@ A cluster per run removes most of that work. There are no other tenants' databas
 - The runner is Linux only and is built for one trusted account. It is not a boundary against untrusted code or tenants. Use synthetic data, never production data or secrets.
 - The runner accepts the extensions `pgcrypto`, `citext`, `hstore` and `uuid-ossp`.
 - There is also a hosted beta. The `./pg-cloud` wrapper creates a database, sets `DATABASE_URL` for a child command and requests deletion afterwards. It has beta limits, including 3 live databases per account, and running databases may be lost during maintenance. See the [API docs](/docs/api/).
-- The hosted service also has an [MCP server](/docs/mcp). An agent can use it to build a template, start a database and delete it. It does not run SQL itself.
+- The hosted service also has an [MCP server](/docs/mcp). An agent can use it to build a template, start a database, run SQL in it and delete it.
 
 ## Common PostgreSQL ROLE vs USER mistakes
 

@@ -132,7 +132,7 @@ The wrapper provisions a database, sets `DATABASE_URL` and the libpq variables f
 
 For an agent, the sandbox is the same thing it is for a test suite: a short-lived `DATABASE_URL` from the runner, created for one task and deleted afterwards. Give it to an agent you already trust to run code in that environment, set a TTL that matches the task, and keep the data synthetic.
 
-An agent can also start its own. The hosted [MCP server](/docs/mcp) has tools to build a template, start a database from it, list running databases and delete them. It does not run SQL itself: the agent connects through the `./pg-cloud` wrapper or a WebSocket.
+An agent can also start its own. The hosted [MCP server](/docs/mcp) has tools to build a template, start a database from it, run SQL, describe the schema and delete the database. The agent does not need a connection string for that. To run a test suite or another PostgreSQL client, use the `./pg-cloud` wrapper.
 
 ### Limits
 

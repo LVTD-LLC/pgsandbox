@@ -307,7 +307,7 @@ Other limits to know:
 - The runner is Linux only and meant for one trusted account running trusted code. It is not a multi-tenant boundary.
 - Runner templates can enable `pgcrypto`, `citext`, `hstore` and `uuid-ossp`.
 - Use synthetic data only, never production data or secrets.
-- The PGSandbox [MCP server](/docs/mcp) starts and deletes databases but does not run SQL, so these SQL errors reach the agent through its own client. We did not test that path for this guide.
+- The hosted PGSandbox [MCP server](/docs/mcp) has a `run_sql` tool that returns PostgreSQL's error code, message, detail, hint and position when a statement fails. We did not test that path for this guide.
 
 Tested on 2026-12-18 with PostgreSQL 17.12 through the open-source runner, psql 17 and psycopg 3. To set up the runner, follow the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25
+
+- Rewrite the guide to choosing a Postgres MCP server: five servers tested with the same risky queries, picks by job, and a tested read-only database role.
+- Correct six blog posts that said the MCP server cannot run SQL.
+
 ## 2026-12-24
 
 - Document the GitHub Action (LVTD-LLC/pgsandbox-action): one workflow step gives each pull request a database copied from the main branch's template, applies its migrations, comments with the schema changes and warnings, and keeps the database for inspection after a failure.

@@ -205,7 +205,7 @@ If you don't want to run Linux machines for this, the [hosted API](/docs/api) (c
 
 Here `dump-migrate-dump.sh` stands for steps 3 to 5 of the script above. Hosted templates are uploaded as plain SQL through `POST /api/v1/templates`. The beta allows three live databases and five stored templates per account, with 320 MiB of temporary storage per cluster. Running databases can be lost during maintenance, and the data should be synthetic. Your local `pg_dump` must be at least the server's major version (13 to 18). We haven't tested this path for this post. See [getting started](/docs/getting-started).
 
-The PGSandbox [MCP server](/docs/mcp) lets an agent build a template and start or delete a database, but it doesn't run SQL or dump schemas. To let an agent run this whole workflow, run the script for it, or give a trusted agent a short-lived URL from `./pgsandbox create`.
+The PGSandbox [MCP server](/docs/mcp) lets an agent start a database, run SQL and describe the schema with `get_schema`. That tool returns a JSON document rather than a `pg_dump` file, so an agent can compare it before and after a migration, but the output will not match the script above. To run this exact workflow, run the script for the agent, or give a trusted agent a short-lived URL from `./pgsandbox create`.
 
 ## Where this fits
 
