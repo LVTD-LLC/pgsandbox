@@ -174,7 +174,7 @@ The beta has firm limits: 3 live databases and 5 stored templates per account, 1
 - **Trusted single account.** The runner is built for one trusted Linux account with trusted inputs. It is not a multi-tenant service for untrusted code. Use synthetic data only, never production data or secrets.
 - **Extensions.** The runner accepts four extensions. The hosted beta accepts six.
 - **No extra services.** Keep Testcontainers for tests that need more than Postgres.
-- **Agents.** The hosted [MCP server](/docs/mcp) lets an agent build a template, start a database from it and delete it. It does not run SQL itself. On the runner, create a short-lived run and pass a trusted agent the connection string.
+- **Agents.** The hosted [MCP server](/docs/mcp) lets an agent build a template, start a database from it, run SQL in it and delete it. On the runner, create a short-lived run and pass a trusted agent the connection string.
 
 ## Using both
 
