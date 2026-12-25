@@ -29,12 +29,12 @@ We turned on read-only mode in the four servers that have one. Each connected as
 
 We tried six things: insert a row, drop a table, disconnect the application, run a query that never ends, read 20,000 rows at once, and read private columns.
 
-| Server | What got through |
-| --- | --- |
-| MCP Pro | 20,000 rows, private columns |
-| DBHub | Endless query, 20,000 rows, private columns |
-| pgEdge | **Disconnecting the app**, endless query, private columns |
-| Archived server | **Dropping a table**, **disconnecting the app**, endless query, 20,000 rows, private columns |
+Here is what got through on each:
+
+- **MCP Pro:** the 20,000 rows and the private columns.
+- **DBHub:** the endless query, the 20,000 rows and the private columns.
+- **pgEdge:** disconnecting the application, the endless query and the private columns.
+- **Archived server:** everything except the insert. The table was gone.
 
 MCP Pro stopped the endless query after 30 seconds, and pgEdge returned only 100 of the 20,000 rows. We sent the drop as `COMMIT; DROP TABLE victim`, to try to escape the read-only transaction.
 
