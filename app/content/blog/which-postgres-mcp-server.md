@@ -69,6 +69,8 @@ Use `agent_reader` in the MCP server's connection string. We repeated the risky 
 - **The endless query stopped after 15 seconds** on every server, and nothing was left running.
 - **Private columns were refused.** The role can read `customers.id` but not `customers.email`.
 
+Your own database may have other ways in, such as functions that run with their owner's permissions. Check yours with the [audit query in our security checklist](/blog/postgres-mcp-server-safety-checklist).
+
 Two limits remain. Someone who can run any SQL can also change `statement_timeout` for their own session, so it stops accidents, not attacks. And PostgreSQL lets every role use some things by default, such as most built-in functions, so review what `PUBLIC` can do before you connect anything sensitive.
 
 ## To read an existing database
