@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-26
+
+- Rewrite the Postgres MCP server security checklist: a tested query that lists what an agent's login can change, read and reach, the gaps left by the usual read-only user, and how to close them. Link it from the server comparison.
+
 ## 2026-12-25
 
 - Rewrite the guide to choosing a Postgres MCP server: five servers tested with the same risky queries, picks by job, and a tested read-only database role.
