@@ -35,7 +35,7 @@ The current PostgreSQL [row security documentation](https://www.postgresql.org/d
 - Superusers and roles with `BYPASSRLS` always bypass row security.
 - Table owners normally bypass row security unless the table uses `FORCE ROW LEVEL SECURITY`.
 
-PGSandbox creates a login role with PostgreSQL's non-elevated defaults and makes it the owner of the disposable database. The [per-sandbox role guide](/blog/per-sandbox-postgres-roles-coding-agents/) explains that the role is not granted `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, or `BYPASSRLS`. But tables created through that connection still belong to the sandbox role, so the owner exception remains relevant.
+PGSandbox creates a login role with PostgreSQL's non-elevated defaults and makes it the owner of the disposable database. The [ROLE vs USER guide](/blog/postgres-role-vs-user-agent-access) explains that the role is not granted `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, or `BYPASSRLS`. But tables created through that connection still belong to the sandbox role, so the owner exception remains relevant.
 
 `ENABLE ROW LEVEL SECURITY` alone is therefore insufficient for this harness:
 

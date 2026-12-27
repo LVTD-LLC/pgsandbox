@@ -1,274 +1,159 @@
 +++
-title = "Per-Sandbox Postgres Roles for Coding Agents"
+title = "Postgres: Create a User and Database, Limited to That Database"
 slug = "per-sandbox-postgres-roles-coding-agents"
-description = "Use one login role per disposable Postgres database, keep admin credentials out of task SQL, and understand exactly what the role boundary does and does not isolate."
+description = "GRANT ALL PRIVILEGES ON DATABASE does not give access to tables, and every login can open other databases. Tested SQL for a Postgres user limited to one database."
 author = "PGSandbox Team"
 date = "2026-07-16"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
+To give an application its own database, make its login the owner, then stop every other login from connecting. Run this as an administrator:
 
-A per-sandbox Postgres role gives each coding-agent task its own login identity and database owner. The lifecycle service uses an admin connection to create and delete resources; the agent runs migrations, seeds, and validation SQL through the generated role. This removes broad lifecycle authority from the normal task path and makes the database and credential one disposable unit.
+```sql
+CREATE ROLE shop_app LOGIN PASSWORD 'change-me';
+CREATE DATABASE shop OWNER shop_app;
+REVOKE CONNECT ON DATABASE shop FROM PUBLIC;
+```
 
-PostgreSQL does not store users and roles as separate object types. If the terminology is the confusing part, start with [PostgreSQL ROLE vs USER for agent access](/blog/postgres-role-vs-user-agent-access/): it explains the `LOGIN` default, `NOLOGIN` capability roles, memberships, and ownership before this guide applies them to a per-sandbox boundary.
+That keeps other ordinary logins out of `shop`. It does not keep `shop_app` out of your other databases. For that, each of them needs the same `REVOKE`, because PostgreSQL lets every login connect to every new database.
 
-The important caveat is that PostgreSQL roles are cluster-wide, not database-local. A role created for one sandbox is valid throughout the cluster. Database ownership and object privileges limit what it can do, while `CONNECT`, `pg_hba.conf`, role memberships, and default grants determine where it can authenticate and what else it can reach. "One role per database" is a useful authority boundary, but it is not a network or cluster boundary by itself.
+Two commands that look right do much less than their names suggest. We ran all of this on PostgreSQL 14, 17 and 18.
 
-This guide turns that distinction into a practical operating model:
+## GRANT ALL PRIVILEGES ON DATABASE does not include the tables
 
-> **task authority = unique login role + owned sandbox database + no elevated attributes + bounded tool path + paired cleanup**
+This is the command many people try first:
 
-That model is stricter than giving an agent the Postgres admin URL, and more honest than claiming a generated username alone creates perfect isolation.
+```sql
+GRANT ALL PRIVILEGES ON DATABASE shop TO shop_worker;
+```
 
-## Quick checklist for a role per sandbox database
+It covers the database itself: connecting, creating schemas and creating temporary tables. It says nothing about the tables inside. With only that grant, our test login got:
 
-For each coding-agent task:
-
-1. Create a fresh `LOGIN` role with a generated secret and no superuser, database-creation, role-creation, replication, or row-security-bypass attributes.
-2. Create one disposable database owned by that role.
-3. Give the agent only the connection string for that role and database, never the admin profile URL.
-4. Run task SQL through a narrow tool such as `run_sql`, with readonly mode and result limits where the proof does not require writes.
-5. Verify the session identity, current database, role attributes, database owner, and unexpected memberships before trusting the sandbox.
-6. Delete the database first, then drop its role, and mark the tracked resource deleted only after both operations succeed.
-
-PGSandbox implements the core pair automatically. Its [`create_database` tool](/docs/mcp-tools/) creates a generated login role, creates a database owned by that role, records both in lifecycle metadata, and returns a redacted task connection. Its [architecture](/docs/architecture/) keeps the admin connection in the lifecycle layer and uses the sandbox role for user SQL.
-
-## Why give every coding-agent task a separate Postgres role?
-
-A separate role makes database authority disposable at the same scope as the task. If three agent tasks share one application login, PostgreSQL sees the same identity for all three. Grants, object ownership, active sessions, and cleanup dependencies become shared. A mistake in one task can affect state created by another task because the database cannot distinguish their authority.
-
-One role per sandbox changes the unit of control:
-
-| Question | Shared application role | Per-sandbox role |
+| Action | PostgreSQL 14 | PostgreSQL 17 and 18 |
 | --- | --- | --- |
-| Who owns task-created objects? | A long-lived shared identity | The task's generated identity |
-| Which credential can be revoked after the task? | Revocation disrupts other work | The task credential can disappear with the sandbox |
-| Can task SQL create another database? | Depends on shared role attributes | No, unless an operator deliberately adds `CREATEDB` |
-| Can task SQL create more roles? | Depends on shared role attributes | No, unless an operator deliberately adds `CREATEROLE` |
-| Can cleanup pair database and login? | Requires convention or external mapping | Yes, lifecycle metadata records both |
-| Does the role prove cluster-level confinement? | No | Still no; roles exist at cluster scope |
+| Read an existing table | Refused | Refused |
+| Create a table in `public` | Worked | Refused |
+| Create a schema | Worked | Worked |
 
-The value is not that the agent becomes harmless. A database owner can still change or drop objects inside its database. That is the point of a writable task sandbox: the agent needs enough authority to prove migrations and application behavior. The safety improvement is that this destructive authority lands in a disposable database instead of a shared development or production database.
+The errors were `permission denied for table orders` and `permission denied for schema public`. The second one is common after an upgrade: PostgreSQL 15 [stopped letting every login create tables in `public`](https://www.postgresql.org/docs/release/15.0/). Databases carried over from an older version keep their old setting.
 
-This is also why a sandbox role should not be a generic read-only reporting role. Agent development work often needs `CREATE TABLE`, `ALTER TABLE`, data writes, extension-backed application behavior, and rollback testing. PGSandbox provisions requested extensions through the profile-allowed lifecycle-admin path; it does not grant the task role ownership or management of those extensions. The right target is **application task authority inside a disposable boundary**, not a weak credential that cannot exercise the code under review.
+## Which setup do you need?
 
-## What PGSandbox creates for one task
+- **The login runs migrations and uses the data.** Make it the owner, as at the top of this page. This is the simplest choice for a new application or a test database.
+- **The login only reads and writes rows.** Leave ownership alone and grant access to the tables, as below.
+- **The login only reads.** Use a [narrower login for reading](/blog/postgres-mcp-server-safety-checklist), which also covers views and functions that leak more than you expect.
 
-The current PGSandbox implementation builds the resource pair in a short, auditable sequence:
+Making a login the owner of a database that already has tables is not enough. On PostgreSQL 17 and 18 the new owner still could not read a table that another role had created, but it could drop it. Change the owner of the tables too, or use grants.
 
-```sql
-CREATE ROLE "<generated_role>" LOGIN PASSWORD '<generated_secret>';
-CREATE DATABASE "<generated_database>" OWNER "<generated_role>";
-```
+## Give a user access to an existing database
 
-The generated names share a base plus a random identifier, and the role ends in `_role`. PostgreSQL limits identifiers to 63 bytes; PGSandbox trims generated names to fit that boundary. The role secret is generated separately, encrypted before it is persisted in PGSandbox metadata, and only exposed through the task connection-string flow.
-
-The implementation does not add elevated attributes to `CREATE ROLE`. PostgreSQL documents `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION`, and `NOBYPASSRLS` as the defaults when their elevated counterparts are omitted ([PostgreSQL `CREATE ROLE`](https://www.postgresql.org/docs/current/sql-createrole.html)). The role can log in and own its database, but it cannot create another database, create another role, replicate, bypass row-level security, or bypass ordinary permission checks.
-
-Owning a table is still a separate RLS exception. PostgreSQL table owners normally bypass their row-security policies even when the role lacks `BYPASSRLS`. The [Postgres row-level security testing guide](/blog/test-postgres-row-level-security/) uses `FORCE ROW LEVEL SECURITY` and `row_security_active()` to prove the generated sandbox owner actually runs through tenant policies.
-
-PGSandbox then builds the task connection string by replacing the admin URL's username, password, and database path with the generated role, generated secret, and generated database. Calls such as `run_sql`, schema inspection, and requested extension installation use that sandbox connection. The admin connection remains responsible for lifecycle work that the task role should not perform.
-
-This separation follows the least-privilege direction in the Model Context Protocol's [security best practices](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices): narrow the available scopes and grant more authority only when it is required. For a database MCP server, the equivalent is keeping `CREATEDB` and role-management authority behind lifecycle tools instead of exposing an unrestricted admin SQL credential.
-
-## What does the role boundary actually isolate?
-
-The role boundary isolates **authority and ownership inside PostgreSQL**, but only according to PostgreSQL's complete permission model.
-
-### It separates lifecycle SQL from task SQL
-
-PostgreSQL requires a superuser or a role with `CREATEDB` to create a database. Creating a database owned by another role also requires suitable authority to act as that role ([PostgreSQL `CREATE DATABASE`](https://www.postgresql.org/docs/current/sql-createdatabase.html)). Those operations belong in the server's lifecycle path.
-
-The generated task role does not receive `CREATEDB`. If agent-generated SQL tries to create another database, PostgreSQL rejects it. The agent can modify its owned database without inheriting the authority that created the sandbox fleet.
-
-### It gives task-created objects a disposable owner
-
-PostgreSQL object owners have inherent authority to alter or drop their objects. Ownership is not an ordinary privilege that can be granted and revoked independently ([PostgreSQL privileges](https://www.postgresql.org/docs/current/ddl-priv.html)). Making the task role the database owner aligns that power with the task's disposable resource.
-
-This alignment also makes clone and template restores easier to reason about. PGSandbox uses `pg_dump` and `pg_restore` without restoring source owners or privileges, then restores through the sandbox role. Source-environment identities do not need to become valid identities in the destination. The [safe Postgres clone workflow](/blog/how-to-clone-postgres-database-sandbox/) covers that path in detail.
-
-### It creates a revocable task credential
-
-The credential is useful only while its role exists. PGSandbox cleanup terminates connections, drops the database, drops the matching role, and then records the resource as deleted. A task that finishes cleanly no longer needs a live database login.
-
-Pairing the role and database matters. Dropping only the database leaves a cluster-wide login behind. Dropping only the role usually fails while it still owns the database or objects. The [stale sandbox cleanup guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/) explains how metadata-backed cleanup selects the pair without guessing from a name prefix.
-
-## What does a per-sandbox role not isolate?
-
-The generated role is not a container, network namespace, separate PostgreSQL cluster, or proof that no other database can be reached.
-
-### PostgreSQL roles are cluster-wide
-
-PostgreSQL's `CREATE ROLE` reference is explicit: roles are defined at the database-cluster level and are valid in every database in that cluster. Calling a role "per-sandbox" describes its intended lifecycle and ownership, not its catalog scope.
-
-That distinction affects cleanup and access reviews. A query against `pg_roles` sees the generated identity at cluster scope. A role may also accumulate memberships or grants outside its intended database if an operator, extension, migration, or manual command adds them. Do not infer current permissions from the role name.
-
-### The database name in a URL is not an access-control list
-
-A connection string selects an initial database. It does not cryptographically bind the role to that database. To connect elsewhere, PostgreSQL checks host-based authentication and the target database's `CONNECT` privilege. PostgreSQL's authentication documentation recommends database `CONNECT` grants and revokes when operators need to restrict which users can connect to which databases ([PostgreSQL `pg_hba.conf`](https://www.postgresql.org/docs/current/auth-pg-hba-conf.html)).
-
-On many clusters, `PUBLIC` has `CONNECT` to databases by default ([PostgreSQL privileges](https://www.postgresql.org/docs/current/ddl-priv.html)). A fresh sandbox role may therefore authenticate to another database if the client knows its name and the host rules allow it. That does not automatically grant access to application tables: schema and object privileges still apply. But it means "the URL points at the sandbox" is not the same claim as "the role cannot connect anywhere else."
-
-PGSandbox's current create path does not rewrite cluster-wide `CONNECT` grants or `pg_hba.conf`. This is deliberate: changing `PUBLIC` access or host authentication on a bring-your-own Postgres cluster would be a much broader operation than creating a disposable task database.
-
-### Database ownership is intentionally strong
-
-The sandbox role owns the database. It can create and alter objects needed for migrations, tests, and bug reproductions. A malicious or incorrect query can still destroy the sandbox's contents, fill its disk allocation, hold locks, or consume connections within the host's remaining limits.
-
-Use the [bounded `run_sql` workflow](/blog/postgres-run-sql-bounded-results/) when the proof needs SQL execution: readonly transactions for inspection, small `rowLimit` values for results, and explicit cleanup afterward. A scoped role limits authority; query controls limit execution behavior and output size. Neither replaces the other.
-
-### It does not make production data safe to copy
-
-Separate credentials do not anonymize data. If a source clone contains customer records or secrets, the sandbox role can read whatever was restored into its owned database. Use sanitized fixtures or an approved data-handling process. PGSandbox is local-first lifecycle tooling, not a data-masking service or a production access broker.
-
-## How to verify a sandbox role before agent work
-
-Treat the returned role as a claim that can be checked. Run a small verification packet before a high-risk migration or when a shared Postgres profile has been manually modified.
-
-### 1. Verify session identity and database
+Here `shop_app` owns the tables, and `shop_worker` should read and write rows without being able to change the tables. Connect to `shop` as an administrator:
 
 ```sql
-SELECT current_user, session_user, current_database();
+CREATE ROLE shop_worker LOGIN PASSWORD 'change-me';
+
+GRANT CONNECT ON DATABASE shop TO shop_worker;
+GRANT USAGE ON SCHEMA public TO shop_worker;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shop_worker;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO shop_worker;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE shop_app IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO shop_worker;
+ALTER DEFAULT PRIVILEGES FOR ROLE shop_app IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO shop_worker;
 ```
 
-`current_user` and `session_user` should be the generated sandbox role in the ordinary PGSandbox task path, and `current_database()` should match the tracked sandbox database.
+Two parts are easy to miss:
 
-### 2. Verify elevated role attributes are absent
+- **Sequences.** Without that grant, inserting into a table with a `serial` column fails with `permission denied for sequence`. Identity columns do not need it.
+- **Tables you add later.** `ALL TABLES` means the tables that exist now. The `ALTER DEFAULT PRIVILEGES` lines cover new ones, but only those created by the role you name. Use the role that runs your migrations.
+
+On PostgreSQL 14 or older, or a database upgraded from one, also run `REVOKE CREATE ON SCHEMA public FROM PUBLIC`. Otherwise `shop_worker` can still create tables. If the owner needs to create tables there, run `GRANT CREATE ON SCHEMA public TO shop_app` as well.
+
+## Keep the user out of your other databases
+
+It is tempting to write `REVOKE CONNECT ON DATABASE billing FROM shop_app`. PostgreSQL accepts it, and nothing changes: in our test, `shop_app` could still open `billing`. The permission belongs to `PUBLIC`, which means every login, so that is where you have to remove it.
+
+First see who can open what:
 
 ```sql
-SELECT rolname,
-       rolcanlogin,
-       rolsuper,
-       rolcreatedb,
-       rolcreaterole,
-       rolreplication,
-       rolbypassrls,
-       rolconnlimit
-FROM pg_roles
-WHERE rolname = current_user;
+SELECT r.rolname, d.datname
+FROM pg_roles r CROSS JOIN pg_database d
+WHERE r.rolcanlogin AND NOT r.rolsuper AND d.datallowconn
+  AND has_database_privilege(r.oid, d.oid, 'CONNECT')
+ORDER BY r.rolname, d.datname;
 ```
 
-Expected values are `rolcanlogin = true` and the five elevated booleans set to false. `rolconnlimit` is `-1` unless an operator adds a role-specific connection limit. PostgreSQL documents these fields in the [`pg_roles` view](https://www.postgresql.org/docs/current/view-pg-roles.html).
-
-### 3. Verify database ownership
+Then close a database, and let in by name the logins that need it:
 
 ```sql
-SELECT datname,
-       pg_get_userbyid(datdba) AS database_owner,
-       has_database_privilege(current_user, datname, 'CONNECT') AS can_connect
-FROM pg_database
-WHERE datname = current_database();
+REVOKE CONNECT ON DATABASE billing FROM PUBLIC;
+GRANT CONNECT ON DATABASE billing TO billing_app;
 ```
 
-The database owner should equal the current sandbox role. PostgreSQL stores database ownership in `pg_database.datdba` ([PostgreSQL `pg_database`](https://www.postgresql.org/docs/current/catalog-pg-database.html)).
+**Do the grants together with the revoke, or a running application will fail the next time it connects.** The owner of a database keeps its access.
 
-### 4. Inspect unexpected memberships
+After this, `shop_app` got `permission denied for database "billing"`. Four limits to know:
 
-```sql
-SELECT granted.rolname AS granted_role
-FROM pg_auth_members membership
-JOIN pg_roles member ON member.oid = membership.member
-JOIN pg_roles granted ON granted.oid = membership.roleid
-WHERE member.rolname = current_user;
-```
+- **Open connections stay open.** The check happens only when a login connects.
+- **New databases start open again.** Closing `template1` first does not help, because a new database does not copy those permissions. Put the `REVOKE` in whatever creates your databases.
+- **The names stay visible.** A login can still list every database on the server.
+- **Superusers ignore all of this.**
 
-PGSandbox does not grant memberships during ordinary role creation, so an empty result is the expected baseline. Review any membership before using the role. Predefined roles such as `pg_read_all_data`, `pg_write_all_data`, or server-file roles widen authority and should not appear accidentally; PostgreSQL warns that some predefined roles expose privileged information or server-level capabilities ([PostgreSQL predefined roles](https://www.postgresql.org/docs/current/predefined-roles.html)).
-
-### 5. Check cross-database policy separately
-
-If the Postgres host requires strict database-to-role connection mapping, audit `CONNECT` privileges and `pg_hba.conf` as an operator task. Do not ask the coding agent to revoke `PUBLIC` privileges across a shared cluster. A cluster policy change can affect unrelated databases and applications.
-
-For a dedicated PGSandbox cluster, an operator may choose a default-deny connection posture and grant each task role access only to its owned database. For a mixed-use external profile, a separate cluster or host is often easier to reason about than retrofitting per-database host rules around existing applications.
-
-## A practical authority matrix for agent sandboxes
-
-Use this matrix when reviewing a profile or MCP server design:
-
-| Capability | Lifecycle admin | Sandbox role | Coding agent through normal tools |
-| --- | --- | --- | --- |
-| Create login role | Yes | No | No direct tool |
-| Create sandbox database | Yes | No | Only through `create_database` |
-| Run migration SQL in sandbox | Avoid | Yes | Through sandbox-scoped tool |
-| Create objects in sandbox | Avoid | Yes | Yes when the task requires writes |
-| Read bounded proof results | Avoid | Yes | Through `run_sql` result envelope |
-| Read another database | Depends on cluster policy | Must be reviewed separately | Should not be part of task workflow |
-| Drop sandbox database and role | Yes | No | Only through tracked deletion/cleanup |
-| Change `pg_hba.conf` or global grants | Operator concern | No | No |
-
-The matrix is the article's main information-gain framework: **lifecycle authority, task authority, and cluster access are three different scopes**. A safe design states who owns each scope instead of treating "least privilege" as one vague setting.
-
-## Common mistakes with per-sandbox Postgres roles
-
-### Reusing one role across every agent task
-
-This collapses identity, ownership, and revocation back into a shared lane. Give each sandbox its own generated role even when the same agent or repository owns several tasks. Use metadata `owner` and labels to group the tasks operationally; do not reuse the database login for grouping.
-
-### Giving the sandbox role `CREATEDB` or `CREATEROLE`
-
-The agent does not need lifecycle privileges to prove application SQL. Keep those attributes on the admin side. If a migration genuinely creates databases or roles, test it on a dedicated profile with deliberate operator review rather than silently widening every task role.
-
-### Calling the role database-local
-
-It is task-local by policy, not database-local in the PostgreSQL catalog. Document the cluster-level reality so access reviews include `CONNECT`, `pg_hba.conf`, memberships, and default privileges.
-
-### Dropping the database but keeping the login
-
-That leaves an unused credential and cluster catalog entry. PGSandbox pairs deletion of the database and role. If cleanup fails between steps, preserve the failure details and retry through the tracked resource instead of running a broad role-name sweep.
-
-### Passing the admin URL to the agent "temporarily"
-
-Temporary credentials tend to leak into shell history, environment output, logs, or retry context. The [Postgres MCP safety checklist](/blog/postgres-mcp-server-safety-checklist/) treats admin credentials as server-side configuration and recommends returning redacted connection data by default.
-
-### Treating role isolation as data sanitization
-
-The role governs access to the restored data; it does not change that data. Keep sensitive source datasets out of ordinary agent sandboxes.
-
-## Operating policy you can copy
-
-Use this policy in an agent instruction file or internal runbook:
+If you control the server's `pg_hba.conf`, two lines keep a login to one database, including databases you create later:
 
 ```text
-For every database-writing task, create a fresh tracked sandbox and use only its
-generated connection. Never expose the PGSandbox admin profile URL to task SQL.
-Before high-risk work, verify current_user, current_database(), role attributes,
-database ownership, and unexpected memberships. Treat the role as cluster-wide:
-the selected database in the URL is not proof of exclusive CONNECT access.
-Delete the tracked sandbox after proof is captured so its database and login role
-are removed together. Use owner/label-scoped cleanup for interrupted work.
+host  shop  shop_app  all  scram-sha-256
+host  all   shop_app  all  reject
 ```
 
-Combine this with stable lifecycle ownership and a small [per-owner sandbox quota](/blog/postgres-sandbox-quotas-coding-agents/). The generated login identifies one database resource; the metadata owner identifies the agent or workflow responsible for that resource. They solve different problems and should not use the same naming strategy.
+PostgreSQL uses the first line that matches, so put these above any broader rule, then reload the configuration. They cover network connections; `local` lines do the same for Unix sockets. Managed providers often don't let you edit this file.
 
-## Frequently asked questions
+## "must be able to SET ROLE" when creating the database
 
-### Is a PostgreSQL role limited to one database?
+On a managed service, your administrator login is usually not a superuser. `CREATE DATABASE shop OWNER shop_app` can then fail with `must be able to SET ROLE "shop_app"`, or `must be member of role "shop_app"` on older versions.
 
-No. PostgreSQL roles are created at the cluster level and are valid across databases in that cluster. Database `CONNECT` privileges, host-based authentication, schema privileges, object grants, and role memberships determine what the role can access. A per-sandbox role is a lifecycle and ownership pattern, not an automatic cluster-wide deny rule.
+Grant yourself the role, then try again:
 
-### Why make the sandbox role the database owner?
+```sql
+GRANT shop_app TO CURRENT_USER;
+```
 
-Migration and test workflows need authority to create, alter, and drop objects. Ownership gives the task role that authority inside its disposable database without granting `CREATEDB`, `CREATEROLE`, or superuser status. Deleting the database afterward removes the task-created object graph as one unit.
+We reproduced both errors and the fix with an ordinary role that can create roles and databases, not on a particular provider.
 
-### Does PGSandbox give the agent the Postgres admin password?
+## Remove the user and the database
 
-No. PGSandbox uses the configured admin connection for lifecycle operations and generates a separate role password for each sandbox. Task SQL connects as the generated sandbox role. Returned log-safe connection strings are redacted, while the full task connection is obtained through the dedicated connection flow.
+`DROP ROLE` fails while the login owns anything: `role "shop_app" cannot be dropped because some objects depend on it`. If the database is going away too, drop it first:
 
-### Should every agent task get a different role?
+```sql
+DROP DATABASE shop WITH (FORCE);
+DROP ROLE shop_worker;
+DROP ROLE shop_app;
+```
 
-Yes, when tasks receive independent writable databases. A unique role makes ownership, credential revocation, and cleanup match the task resource. Use stable `owner` metadata to group several task sandboxes for quotas and cleanup; do not share their login credential.
+`FORCE` disconnects anyone still using the database. This deletes all its data.
 
-### Does a per-sandbox role prevent destructive SQL?
+To keep the database and remove only the login, connect to `shop` and hand its objects to another role first. `new_owner` stands for a role you already have:
 
-No. The role owns the sandbox and can run destructive SQL there. The safety property is that the damage is directed at disposable task state. Use readonly mode when writes are unnecessary, bounded outputs for inspection, and a separate database or cluster from production.
+```sql
+REASSIGN OWNED BY shop_app TO new_owner;
+DROP OWNED BY shop_app;
+DROP ROLE shop_app;
+```
 
-### How should the role be removed?
+The order matters. `DROP OWNED` removes leftover permissions, but it also deletes anything the login still owns. If the login has objects or permissions in several databases, run the first two lines in each one.
 
-Terminate its sessions, drop the owned sandbox database, drop the matching role, and then mark the tracked resource deleted. PGSandbox's `delete_database` and `cleanup_expired` paths perform this paired lifecycle operation against metadata-owned resources.
+## One login per test run or coding agent
 
-## Related pages
+The same recipe works for temporary databases: a new login and database for each run, both dropped afterwards. An agent can then break its own tables and nobody else's.
 
-- [PGSandbox architecture](/docs/architecture/)
-- [PGSandbox MCP tool contract](/docs/mcp-tools/)
-- [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/)
-- [How to run agent SQL with bounded results](/blog/postgres-run-sql-bounded-results/)
-- [Postgres sandbox quotas for coding agents](/blog/postgres-sandbox-quotas-coding-agents/)
+What they still share is the server. Every login can see the names of the other databases and roles, and one heavy query slows down everyone. If that matters, use a separate PostgreSQL server for each run instead.
+
+A container does that locally. [PGSandbox](/), which publishes this guide, does it as a service: each database is its own PostgreSQL server, deleted within three hours, and a coding agent can [start one over MCP](/docs/mcp). It is in beta and [by invitation](/waitlist). Use made-up data only.
+
+If the difference between a user and a role is still unclear, read [ROLE vs USER](/blog/postgres-role-vs-user-agent-access). In short, a user is a role that can log in.
+
+## What we tested
+
+On December 27, 2026 we ran every SQL block on this page on new PostgreSQL 14.25, 17.12 and 18.7 servers, and checked each result by connecting as the restricted login. The `pg_hba.conf` lines were tested over a local network connection with passwords.
+
+We did not test managed providers, connection poolers, or servers upgraded from an older version. The PostgreSQL manual lists [every privilege and its default](https://www.postgresql.org/docs/current/ddl-priv.html).

@@ -116,7 +116,7 @@ For the login above, PostgreSQL 17 returned:
 - **3, can change table.** Expected only in a throwaway database. If you see your application's tables, you have probably used the application's login.
 - **4, can create objects in schema.** Run `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, after checking that nothing else relies on it.
 - **5, can run function as its owner.** Read each function. If it changes data or returns private data, take away the default access as shown below.
-- **6, can connect to another database.** `postgres` and `template1` are normal and usually empty. Anything else deserves a question.
+- **6, can connect to another database.** `postgres` and `template1` are normal and usually empty. Anything else deserves a question. Here is how to [limit a login to one database](/blog/per-sandbox-postgres-roles-coding-agents).
 - **7, no statement timeout.** Set one. The login can change it for its own session, so it catches accidents rather than attacks.
 - **8, can read.** Read this list as if you were about to publish it. Whatever is here can end up in a chat transcript or a pull request.
 
