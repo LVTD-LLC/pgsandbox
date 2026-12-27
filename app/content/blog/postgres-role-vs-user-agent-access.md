@@ -183,7 +183,7 @@ Expect one row: `sandbox`, `sandbox`, `t`, `f`, `f`, `f`, `t`. The connection is
 
 ### Why a cluster per run changes the role question
 
-All PostgreSQL roles are cluster-wide. On a shared server, a per-task role that owns one database still exists in every database, and keeping it out of the others depends on `CONNECT` privileges, `pg_hba.conf` and grants. Our [per-sandbox roles guide](/blog/per-sandbox-postgres-roles-coding-agents/) covers that setup in detail.
+All PostgreSQL roles are cluster-wide. On a shared server, a per-task role that owns one database still exists in every database, and keeping it out of the others depends on `CONNECT` privileges, `pg_hba.conf` and grants. Our guide to [limiting a Postgres user to one database](/blog/per-sandbox-postgres-roles-coding-agents) has the tested SQL.
 
 A cluster per run removes most of that work. There are no other tenants' databases in the cluster to reach, and cluster-level settings are isolated per run. The fixed role name `sandbox` is safe to reuse because each cluster has its own copy of it.
 
@@ -246,6 +246,6 @@ A non-superuser login role named `sandbox` that owns the `postgres` database in 
 - [Set up the open-source runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md)
 - [Templates](/docs/templates/)
 - [Expiry and cleanup](/docs/expiry/)
-- [Per-sandbox Postgres roles for coding agents](/blog/per-sandbox-postgres-roles-coding-agents/)
+- [Create a Postgres user limited to one database](/blog/per-sandbox-postgres-roles-coding-agents)
 - [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/)
 - [What is a database sandbox?](/blog/what-is-database-sandbox/)

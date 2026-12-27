@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-27
+
+- Rewrite the per-sandbox Postgres roles post as a tested guide to creating a user and database limited to that database: what `GRANT ALL PRIVILEGES ON DATABASE` leaves out, why revoking `CONNECT` from one user does nothing, and how to remove the login. Link it from three related posts.
+
 ## 2026-12-26
 
 - Rewrite the Postgres MCP server security checklist: a tested query that lists what an agent's login can change, read and reach, the gaps left by the usual read-only user, and how to close them. Link it from the server comparison.
