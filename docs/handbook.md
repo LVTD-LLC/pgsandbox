@@ -379,7 +379,7 @@ The selected Cargo features become the app's defaults:
 
 | Feature | What it sends |
 | --- | --- |
-| `posthog-web` | Browser pageviews, pageleaves, and Core Web Vitals |
+| `posthog-web` | Browser pageviews, pageleaves, and Core Web Vitals, and waitlist requests |
 | `posthog-product` | Successful signup, sign-in, and sign-out events; UUID identity, email, and account creation date |
 | `posthog-logs` | Batched structured Rust application logs |
 | `posthog-traces` | Sampled HTTP request spans, with trace context propagation |
@@ -406,7 +406,7 @@ The browser SDK loads asynchronously without a JavaScript build step. Replay,
 autocapture, exception capture, heatmaps, surveys, and feature flags are disabled.
 PostHog error tracking is not used; select Sentry errors for error reporting. Browser and
 server identity use the user's UUID; sign-out/account switches reset browser
-identity. Product events intentionally include account email. Server telemetry
+identity. Product events carry the account id, never its email. Server telemetry
 omits passwords, cookies, bodies, query strings, and raw unmatched paths;
 error messages and explicitly logged fields can contain application data, so
 review custom instrumentation and configure consent before collecting data
