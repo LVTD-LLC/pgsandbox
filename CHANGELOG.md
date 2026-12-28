@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-28
+
+- Count access requests from visitors who are not signed in: the waitlist confirmation page now sends `waitlist joined` from the browser, with no email or note. The server sent it for signed-in accounts only, so ordinary requests were missing from analytics. Document the event in ANALYTICS.md.
+
 ## 2026-12-27
 
 - Rewrite the per-sandbox Postgres roles post as a tested guide to creating a user and database limited to that database: what `GRANT ALL PRIVILEGES ON DATABASE` leaves out, why revoking `CONNECT` from one user does nothing, and how to remove the login. Link it from three related posts.

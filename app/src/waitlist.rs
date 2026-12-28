@@ -286,10 +286,6 @@ pub async fn submit(
     }
     // The same answer whether or not the email was already listed.
     join(&state.pool, &email, use_case).await?;
-    #[cfg(feature = "posthog-product")]
-    if let Some(user) = &user {
-        state.track(user, "waitlist joined", serde_json::json!({}));
-    }
     let body = views::waitlist::joined(&email);
     Ok(html(
         StatusCode::OK,

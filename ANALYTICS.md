@@ -15,19 +15,35 @@ visit → sign-up started → account verified → first signed-in session → r
 | Question | Answer comes from |
 | --- | --- |
 | How many accounts, and when they were created | The `users` table in Postgres |
+| How many people asked for access | The `waitlist_entries` table in Postgres |
+| Which pages and referrers lead to access requests | PostHog: `$pageview` and `waitlist joined` in one browser |
 | What the server did | Structured logs (`tracing`), on standard output |
 
 The database is always right about money and accounts. Analytics tools answer
 questions about behaviour; never use them to decide what someone has access to.
 
-No product analytics provider is built into this project. Server logs and the
-database are the only records. Before adding a provider, write its events and
-privacy rules into this file.
+PostHog is the product analytics provider (`posthog-web` and `posthog-product`,
+on by default, silent until `POSTHOG_PROJECT_TOKEN` is set). `docs/handbook.md`
+describes the setup.
 
 ## Events
 
-_No product-specific events yet._ List each one here when it is added: its
-name, when it fires and its properties.
+List each event here when it is added: its name, when it fires and its properties.
+
+| Event | Sent from | When | Properties of ours |
+| --- | --- | --- | --- |
+| `waitlist joined` | Browser | The confirmation page loads after `POST /waitlist` stored or found the entry | None |
+
+`waitlist joined` comes from the browser because most visitors have no account:
+it carries the same anonymous id as their page views, so a request can be traced
+to a landing page and referrer. The confirmation page names the event in
+`data-analytics-event` and `app/assets/analytics.js` sends it. It has no email
+or note. A repeat request sends it again, because the page must not reveal that
+an address was already listed, so count people, not events. Blocked scripts make
+it an undercount; the table is the true total.
+
+Account and database events (`user signed up`, `sandbox created` and others) are
+the `state.track` calls in `app/src`.
 
 ### Naming rules
 
@@ -36,7 +52,8 @@ name, when it fires and its properties.
 - Property names are `snake_case`. Values are identifiers, enumerations,
   counts or booleans, never free text a person typed into a form.
 - An event means the thing *succeeded*. Record it after the transaction
-  commits, on the server, not when a button is clicked.
+  commits, on the server, not when a button is clicked. For visitors without an
+  account, record it from the page the server returns after the commit.
 - Names are permanent. To change what an event means, add a new event and
   stop sending the old one; never repurpose a name.
 - The person is the account id. Never use an email address as an identifier.

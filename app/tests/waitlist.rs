@@ -156,16 +156,20 @@ async fn joining_stores_one_entry_and_notifies_the_owner_twice_over(pool: PgPool
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("action=\"/waitlist\"") && page.contains("name=\"use_case\""));
     assert!(page.contains("index, follow"), "the waitlist is a public page");
+    let event = "data-analytics-event=\"waitlist joined\"";
+    assert!(!page.contains(event), "opening the form is not a request");
 
     let body = "email=Dana%40Example.com&use_case=CI+for+%3Cb%3ERails%3C%2Fb%3E";
     let (status, _, page) = send(&app, form("/waitlist", body, None)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("dana@example.com"), "the confirmation names the normalised address");
+    assert!(page.contains(event), "a signed-out request is measured");
 
     // Joining again changes nothing and queues nothing, with the same answer.
     let (status, _, again) = send(&app, form("/waitlist", "email=dana%40example.com", None)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(again.contains("dana@example.com"));
+    assert_eq!(again, page, "a repeat request must not reveal that the address was listed");
     let entries = sqlx::query!("SELECT email, use_case FROM waitlist_entries").fetch_all(&pool).await.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].use_case, "CI for <b>Rails</b>");
@@ -198,6 +202,7 @@ async fn invalid_requests_are_refused_with_the_input_kept(pool: PgPool) {
     assert!(
         page.contains("Enter a valid email address.") && page.contains("value=\"nope\"") && page.contains("agents")
     );
+    assert!(!page.contains("data-analytics-event"), "a refused request is not measured");
     let long = "x".repeat(app::waitlist::USE_CASE_MAX + 1);
     let (status, _, _) = send(&app, form("/waitlist", &format!("email=a%40example.com&use_case={long}"), None)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

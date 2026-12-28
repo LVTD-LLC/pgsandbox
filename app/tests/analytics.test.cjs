@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, '../assets/analytics.js'), 'utf8');
 
-function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = true, production = false) {
+function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = true, production = false, pageEvent) {
     const calls = [];
     let script;
     let options;
@@ -19,7 +19,7 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
         get_property(name) { assert.equal(name, '$user_id'); return previousUser; },
         reset(resetDevice) { calls.push(['reset', resetDevice]); },
         identify(id) { calls.push(['identify', id]); },
-        capture(event) { calls.push(['capture', event]); },
+        capture(...args) { calls.push(['capture', ...args]); },
     };
     const context = {
         window: { location: { hostname: 'pgsandbox.dev' }, posthog: sdkAvailable ? posthog : undefined },
@@ -31,6 +31,10 @@ function load(userId = '', previousUser, sdkAvailable = true, webAnalytics = tru
             } },
             createElement(tag) { assert.equal(tag, 'script'); return {}; },
             head: { appendChild(element) { script = element; } },
+            querySelector(selector) {
+                assert.equal(selector, '[data-analytics-event]');
+                return pageEvent ? { dataset: { analyticsEvent: pageEvent } } : null;
+            },
         },
     };
     vm.runInNewContext(source, context);
@@ -68,6 +72,13 @@ test('switching accounts resets before identifying the next user', () => {
     assert.deepEqual(load('user-b', 'user-a').calls, [
         ['reset', true], ['identify', 'user-b'], ['capture', '$pageview'],
     ]);
+});
+
+test('a page that names an event reports it once, after the pageview, with no properties', () => {
+    assert.deepEqual(load('', undefined, true, true, false, 'waitlist joined').calls, [
+        ['capture', '$pageview'], ['capture', 'waitlist joined'],
+    ]);
+    assert.deepEqual(load('', undefined, true, false, false, 'waitlist joined').calls, []);
 });
 
 test('missing SDK does not throw or affect the page', () => {
