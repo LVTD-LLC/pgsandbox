@@ -42,9 +42,12 @@ pub fn form(email: &str, use_case: &str, error: Option<&str>, turnstile: Option<
     }
 }
 
+/// Shown after the entry is stored. `analytics.js` reports the named event under
+/// the visitor's anonymous id; it is the same for repeat requests, so the page
+/// never reveals whether an address was already listed.
 pub fn joined(email: &str) -> Markup {
     html! {
-        section class="page auth-page" {
+        section class="page auth-page" data-analytics-event="waitlist joined" {
             div class="auth-card" {
                 header class="auth-head" {
                     h1 { "You're on the list." }
