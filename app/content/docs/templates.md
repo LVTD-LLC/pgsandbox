@@ -38,7 +38,7 @@ Saving under an existing name replaces that template, so one name such as `shop-
 ## Rules that keep runs reproducible
 
 - **Building from SQL needs a new name.** After you edit the SQL, an extension or the PostgreSQL version, build under a new name such as `orders-v3` and delete the old one when nothing uses it. Only saving a running database replaces a template in place.
-- **Use synthetic data.** Never upload production rows, credentials or personal data. Generate values that have the shape and edge cases your tests need.
+- **Use synthetic data.** Never upload production rows, credentials or personal data. Generate values that have the shape and edge cases your tests need; [this guide](/blog/generate-test-data-postgres) has a tested script.
 - **Extensions are chosen at build time.** Supported: pgcrypto, uuid-ossp, hstore, citext, pg_trgm and btree_gist. A database started from a template brings the template's version and extensions.
 
 An account keeps up to five templates. Deleting a template does not affect databases already started from it.

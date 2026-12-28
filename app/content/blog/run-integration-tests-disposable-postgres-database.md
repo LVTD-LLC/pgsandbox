@@ -38,7 +38,7 @@ The files run in order, each in its own `psql` session with `ON_ERROR_STOP`, as 
 
 A template name cannot be rebuilt. If you change a migration, a fixture, an extension or the PostgreSQL major version, build under a new name such as `orders-v2`. More detail is in the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
 
-Use synthetic data only. Do not copy production records or secrets into a template.
+Use synthetic data only. Do not copy production records or secrets into a template. [Generating realistic test data with SQL](/blog/generate-test-data-postgres) has a script you can adapt for `seed.sql`.
 
 ## Run one test command against a fresh copy
 

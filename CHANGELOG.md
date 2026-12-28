@@ -2,6 +2,7 @@
 
 ## 2026-12-28
 
+- Publish a guide to generating realistic Postgres test data with plain SQL: a repeatable seed script for four related tables, a slow query that evenly random data hides, five common mistakes and a check that stops a bad load. Link it from two related posts and the templates docs.
 - Count access requests from visitors who are not signed in: the waitlist confirmation page now sends `waitlist joined` from the browser, with no email or note. The server sent it for signed-in accounts only, so ordinary requests were missing from analytics. Document the event in ANALYTICS.md.
 
 ## 2026-12-27
