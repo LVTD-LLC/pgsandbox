@@ -379,8 +379,8 @@ The selected Cargo features become the app's defaults:
 
 | Feature | What it sends |
 | --- | --- |
-| `posthog-web` | Browser pageviews, pageleaves, and Core Web Vitals, and waitlist requests |
-| `posthog-product` | Successful signup, sign-in, and sign-out events; UUID identity, email, and account creation date |
+| `posthog-web` | Browser pageviews, pageleaves, Core Web Vitals, and waitlist requests |
+| `posthog-product` | Successful signup, sign-in, and sign-out events; UUID identity and account creation date |
 | `posthog-logs` | Batched structured Rust application logs |
 | `posthog-traces` | Sampled HTTP request spans, with trace context propagation |
 
