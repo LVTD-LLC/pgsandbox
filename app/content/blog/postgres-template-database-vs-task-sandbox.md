@@ -178,7 +178,7 @@ No. It is a full copy made at that moment. Later changes to either one do not re
 
 ### Can I use a production database as a template?
 
-It is possible on the same server and usually a bad idea. You would have to disconnect every user first, and the copy would hold real customer data. Build the template from your migrations and synthetic rows.
+It is possible on the same server and usually a bad idea. You would have to disconnect every user first, and the copy would hold real customer data. Build the template from your migrations and [synthetic rows](/blog/generate-test-data-postgres).
 
 ### Can several copies be made at the same time?
 
