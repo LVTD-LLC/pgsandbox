@@ -173,6 +173,8 @@ async fn legal_pages_render_and_list_only_enabled_services(pool: PgPool) {
     assert_eq!(terms.contains("billed in advance through Stripe"), cfg!(feature = "stripe"));
     let (_, _, privacy) = send(&app, get("/privacy", None)).await;
     assert_eq!(privacy.contains("<strong>Mailgun</strong>"), cfg!(feature = "auth"));
+    assert_eq!(privacy.contains("waitlist form"), cfg!(feature = "auth"), "the waitlist stores an email and a note");
+    assert!(!privacy.contains("alert service"), "no alert service is set");
     assert!(!privacy.contains("Cloudflare"), "Turnstile is off until its keys are set");
     assert_eq!(privacy.contains("<strong>Google</strong>"), cfg!(feature = "google"));
     assert_eq!(privacy.contains("<strong>GitHub</strong>"), cfg!(feature = "github"));

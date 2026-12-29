@@ -10,7 +10,7 @@ pub const COMPANY: &str = "LVTD, LLC";
 pub const CONTACT_EMAIL: &str = "rasul@pgsandbox.dev";
 
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "2026-12-17";
+pub const UPDATED: &str = "2026-12-29";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -112,7 +112,8 @@ pub fn terms() -> Markup {
 }
 
 /// `turnstile` adds Cloudflare to the processors: it sees visitors of the sign-up and sign-in pages.
-pub fn privacy(turnstile: bool) -> Markup {
+/// `alerts` adds the service that tells the owner about access requests (`APPRISE_NOTIFY_URL`), which receives them in full.
+pub fn privacy(turnstile: bool, alerts: bool) -> Markup {
     legal_page(
         "Privacy Policy",
         html! {
@@ -122,6 +123,13 @@ pub fn privacy(turnstile: bool) -> Markup {
         html! {
             h2 { "What we collect" }
             ul {
+                @if cfg!(feature = "auth") {
+                    li {
+                        strong { "Access requests. " }
+                        "The email address you enter on the waitlist form and, if you write one, your note about what you want to use the service for. "
+                        "We use them to review your request and send an invitation. To have a request deleted, email us."
+                    }
+                }
                 @if cfg!(feature = "auth") {
                     li {
                         strong { "Account data. " }
@@ -162,8 +170,9 @@ pub fn privacy(turnstile: bool) -> Markup {
             h2 { "Who processes it" }
             p { "We share data only with the services that run " (super::SITE_NAME) ":" }
             ul {
-                @if cfg!(feature = "auth") { li { strong { "Mailgun" } " to send verification and account emails." } }
-                @if turnstile { li { strong { "Cloudflare" } " (Turnstile) to tell people from bots on the sign-up and sign-in pages. It sees your IP address and browser details when you open them." } }
+                @if cfg!(feature = "auth") { li { strong { "Mailgun" } " to send verification, invitation and account emails, and to tell us about new access requests." } }
+                @if alerts { li { "The alert service that tells our team about new access requests. It receives your email address and note." } }
+                @if turnstile { li { strong { "Cloudflare" } " (Turnstile) to tell people from bots on the sign-up, sign-in and waitlist forms. It sees your IP address and browser details when you open the sign-up or sign-in page or start filling in the waitlist form." } }
                 @if cfg!(feature = "google") { li { strong { "Google" } " to verify your identity when you choose to sign in with Google. We request only your identity and email address, and keep no Google access or refresh tokens." } }
                 @if cfg!(feature = "github") { li { strong { "GitHub" } " to verify your identity when you choose to sign in with GitHub. We request only your account identifier and email addresses, and revoke GitHub's access token immediately after reading them." } }
                 @if cfg!(feature = "stripe") { li { strong { "Stripe" } " for payments." } }
@@ -186,8 +195,8 @@ pub fn privacy(turnstile: bool) -> Markup {
             h2 { "How long we keep it" }
             p {
                 @if cfg!(feature = "auth") {
-                    "Account data stays until you delete your account. Unfinished sign-ups and security challenges expire "
-                    "within hours. "
+                    "Account data stays until you delete your account. An access request stays until you ask us to delete it, "
+                    "even if you delete your account. Unfinished sign-ups and security challenges expire within hours. "
                 }
                 "Records we must keep for legal or tax reasons are kept as long as the law requires."
             }

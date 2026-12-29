@@ -3,6 +3,7 @@
 ## 2026-12-29
 
 - Rewrite the database branching post as a tested guide: what a new branch contains on five providers, five pairs of migrations run together in both orders, PostgreSQL 18's `file_copy_method = clone`, and a script that keeps one local database per Git branch. Link it from three related posts.
+- Say on the privacy page what an access request stores, who receives it and how long it is kept, and that the bot check also runs on the waitlist form.
 
 ## 2026-12-28
 

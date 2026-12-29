@@ -269,9 +269,20 @@ fn turnstile_enabled(state: &SharedState) -> bool {
     }
 }
 
+/// Whether access requests also go to the owner's alert service.
+fn waitlist_alerts(state: &SharedState) -> bool {
+    #[cfg(feature = "auth")]
+    return state.waitlist.apprise.is_some();
+    #[cfg(not(feature = "auth"))]
+    {
+        let _ = state;
+        false
+    }
+}
+
 fn privacy(state: &SharedState, user: Option<&User>) -> Markup {
-    let page =
-        Page { title: "Privacy Policy", path: "/privacy", user, body: views::legal::privacy(turnstile_enabled(state)) };
+    let body = views::legal::privacy(turnstile_enabled(state), waitlist_alerts(state));
+    let page = Page { title: "Privacy Policy", path: "/privacy", user, body };
     views::layout(state, page)
 }
 

@@ -158,6 +158,8 @@ async fn joining_stores_one_entry_and_notifies_the_owner_twice_over(pool: PgPool
     assert!(page.contains("index, follow"), "the waitlist is a public page");
     let event = "data-analytics-event=\"waitlist joined\"";
     assert!(!page.contains(event), "opening the form is not a request");
+    let (_, _, privacy) = send(&app, get("/privacy", None)).await;
+    assert!(privacy.contains("alert service"), "the privacy policy names who receives the request");
 
     let body = "email=Dana%40Example.com&use_case=CI+for+%3Cb%3ERails%3C%2Fb%3E";
     let (status, _, page) = send(&app, form("/waitlist", body, None)).await;
