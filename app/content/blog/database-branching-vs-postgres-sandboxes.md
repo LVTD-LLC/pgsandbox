@@ -1,199 +1,194 @@
 +++
-title = "Database Branching vs Disposable Postgres Sandboxes"
+title = "Database Branching in Postgres: What Merges and What Does Not"
 slug = "database-branching-vs-postgres-sandboxes"
-description = "Database branching is great for preview environments and team workflows. Disposable Postgres sandboxes are better when a coding agent needs one task-scoped database it can safely prove work inside and throw away."
+description = "What a database branch copies, what Neon, Supabase, PlanetScale, Xata and Aurora each do, a free script for a database per Git branch, and the conflicts Git misses."
 author = "PGSandbox Team"
 date = "2026-06-29"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
+Database branching gives each piece of work its own writable copy of a database. You can run a migration, delete rows or break a table there, and the original does not change.
 
-Database branching is one of the best infrastructure ideas to reach Postgres workflows in the last few years. It gives teams a way to test schema changes, run previews, and recover from mistakes without treating one shared development database as everyone else's scratchpad.
+The name comes from Git, but one part of Git is missing: the data never merges back. You merge the migration files, then run them on the main database. Two migrations can each pass on their own branch and still fail together, and Git will not always warn you.
 
-For AI agent work, though, branching is only part of the answer.
+*Published June 29, 2026. Rewritten December 29, 2026. Tested on PostgreSQL 17.12, 18.0 and 19.0.*
 
-A coding agent does not always need a long-lived branch of an application environment. Sometimes it needs a short-lived Postgres database where it can prove one task: run a migration, reproduce a bug, inspect generated SQL, load a seed state, or test a destructive query away from shared state.
+## What is in a new branch?
 
-That is the useful distinction:
+It depends on the provider. This is the first thing to check, because "branch" can mean a full copy of production or an empty server.
 
-- Use database branching when you need an isolated environment that behaves like a branch of the application.
-- Use a disposable Postgres sandbox when you need a task-scoped database lifecycle for an agent.
-
-Both models are useful. They solve different operational problems.
-
-## Quick Comparison
-
-| Question | Database branching | Disposable Postgres sandbox |
+| Provider | A new branch starts with | How changes reach production |
 | --- | --- | --- |
-| Primary unit | Branch or environment | Task database |
-| Best for | PR previews, staging, developer branches, production-like testing | Agent tasks, migration proof, SQL checks, bug repros, seeded scratch state |
-| Typical lifecycle | Minutes to days, sometimes long-lived | Minutes to hours |
-| Ownership | Platform, team, PR, or developer | Agent run, task, repo, branch, or workflow |
-| Data model | Depends on provider: copy-on-write data branch, schema-only branch, empty branch, or restored backup | Existing Postgres plus an explicit create or clone operation |
-| Cleanup model | Provider branch deletion, PR close hooks, expiration, or manual cleanup | Metadata-backed cleanup scoped to resources the sandbox tool created |
-| Agent risk | Agent may still need broad branch credentials or app-level environment access | Agent can use a scoped role against one task database |
-| PGSandbox fit | Not a hosted branching platform today | Current core product shape |
+| [Neon](https://neon.com/docs/introduction/branching) | The parent's schema and data. Schema only is an option | You run your migrations there. There is [no automatic merge](https://neon.com/branching/advanced-branching-workflows) |
+| [Xata](https://xata.io/docs/core-concepts/branching) | The parent's schema and data | You run your migrations there |
+| [Aurora PostgreSQL](https://aws.amazon.com/about-aws/whats-new/2026/12/aurora-postgresql-branching-preview/) (preview) | The parent's schema and data | You run your migrations there, for example [with Liquibase or Flyway](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-branching-how-it-works.html) |
+| [Supabase](https://supabase.com/docs/guides/deployment/branching) | Settings, plus a schema built from your migrations. No data unless you add it | Merging the branch runs the new migrations |
+| [PlanetScale Postgres](https://planetscale.com/docs/postgres/branching) | Nothing, or a restored backup | You apply the same changes by hand |
 
-The short version: branching is an environment primitive. A disposable sandbox is a task primitive.
+We read these pages on December 29, 2026. We did not test the services.
 
-That difference matters more as teams give coding agents access to real databases.
+Neon, Xata and Aurora use copy-on-write storage. The branch shares the parent's data and stores only what changes, so a large database can be branched quickly.
+
+Quick access to production data is also the main risk. A full branch usually holds real customer rows, and any laptop, preview app or coding agent that connects to it may be able to read them. Start with the schema and [made-up rows](/blog/generate-test-data-postgres) unless the test needs more.
+
+## What happens when two branches merge?
+
+We made two copies of a small `orders` database and ran one migration on each. All ten migrations below passed alone. Then we ran each pair on a fresh copy, in both orders.
+
+| Branch A | Branch B | Both together |
+| --- | --- | --- |
+| Adds `status` as text | Adds `status` as a number | The second one fails |
+| The same, with `IF NOT EXISTS` | The same, with `IF NOT EXISTS` | **Both pass.** The column type depends on which ran first |
+| Renames `total` to `amount` | Adds a PL/pgSQL function that reads `total` | **Both pass.** The function fails when called |
+| Renames `total` to `amount` | Adds a view that reads `total` | Fails if the rename runs first, works if the view does |
+| Adds a check that `total` is above zero | Inserts a refund of -5 | The second one fails |
+
+If the migrations are in separate files, Git sees no conflict in any of these.
+
+The two bold rows are the dangerous ones. Every migration reports success, and the problem appears later. PostgreSQL does not check the table and column names inside a PL/pgSQL function until it runs, so the function was created without complaint:
+
+```text
+ERROR:  column "total" does not exist
+```
+
+Three habits help:
+
+1. **Test again after main changes.** Make a new copy of the current main schema, then run your migration on it. A branch made last week only proves the migration worked last week.
+2. **Run the application's tests after the migration.** They find a broken function only if they call it, so test the ones that read the changed table.
+3. **Leave `IF NOT EXISTS` out of ordinary migrations.** It turns a clear error into a column of the wrong type.
+
+Do not copy rows back from a branch either. The next `orders` id was the same number in the original and in its copy, so new rows in each would share ids.
+
+## Can plain PostgreSQL do branching?
+
+Partly. PostgreSQL has no branch command, but `CREATE DATABASE` can copy another database on the same server:
 
-## What Database Branching Is Good At
+```sql
+CREATE DATABASE shop_feature TEMPLATE shop_main;
+```
 
-Database branching gives teams a database workflow that feels closer to Git. Instead of sharing one staging database or asking every developer to keep their own local state fresh, you create isolated branches for development, testing, CI, or preview deployments.
+There are two limits. Nobody may be connected to `shop_main` during the copy, so this suits a prepared development database, not a live one. And by default it is a full copy, so it takes time and disk space in proportion to the size.
+
+PostgreSQL 18 added a setting that can remove the second limit:
 
-The details vary by provider.
+```sql
+SET file_copy_method = clone;
+CREATE DATABASE shop_feature TEMPLATE shop_main STRATEGY file_copy;
+```
 
-[Neon describes a branch](https://neon.com/docs/introduction/branching) as a copy-on-write clone of data that can be created from the current state or from a past state. Its docs call out development, testing, temporary environments with expiration, and AI-driven development workflows as branching use cases.
+With `clone`, PostgreSQL [asks the operating system](https://www.postgresql.org/docs/18/runtime-config-resource.html) to copy the files, which lets some file systems share the blocks instead of duplicating them. The setting is only offered where the operating system supports it.
 
-[Supabase Branching](https://supabase.com/docs/guides/deployment/branching) is more full-stack. A branch is a separate Supabase environment with its own instance and credentials. Preview branches are meant for focused testing and can be deleted when a pull request is merged or closed. Persistent branches are meant for longer-lived staging, QA, or development. Supabase also makes an important security choice: new branches do not start with data from the main project unless you seed them.
+On our file system the command worked but still copied everything. These are median times for a 753 MB database on PostgreSQL 18.0, five copies each, on a busy shared machine with `fsync` off:
 
-[PlanetScale Postgres branching](https://planetscale.com/docs/postgres/branching) frames branches as isolated database deployments for development, testing, and restore-from-backup workflows. Its docs also note that changes made in one branch do not affect other branches, and that new branches add cost.
+| Method | Median |
+| --- | --- |
+| Default (`wal_log`) | 1,584 ms |
+| `file_copy` | 596 ms |
+| `file_copy` with `clone` | 566 ms |
 
-Xata has written a useful comparison of the provider landscape, including the difference between copy-on-write schema-and-data branches and schema-only branches. The implementation details matter because "branching" can mean very different things once you ask whether the branch contains data, how fast it is created, how merging works, and how sensitive data is handled.
+So `clone` gained us almost nothing. To see whether your disk can share blocks on Linux, run `cp --reflink=always` on a file in the data directory's file system. If it answers `Operation not supported`, expect a full copy. `file_copy` also forces a checkpoint before and after, which can slow a busy server.
 
-For a product team, database branching can be excellent. It is especially strong when the branch needs to live alongside a feature branch, power a preview app, serve QA, or preserve a production-shaped environment for more than one command.
+## A database for each Git branch
 
-## Where Branching Gets Awkward For Agents
+This script keeps one local database per Git branch, copied from `shop_main`. Save it as `db-branch` and make it executable:
 
-AI agent work changes the shape of the database problem.
+```bash
+#!/usr/bin/env bash
+# One local database per Git branch, copied from a template.
+# Usage: db-branch [use|reset|stale]
+set -euo pipefail
+base=${DB_TEMPLATE:-shop_main}
+[ "${#base}" -le 22 ] ||
+  { echo "DB_TEMPLATE must be 22 characters or fewer" >&2; exit 2; }
 
-A human developer might say, "Give me a branch for this feature." A coding agent often needs something narrower: "Give this task a database it can use, inspect, mutate, and throw away."
+name() {
+  local slug hash
+  slug=$(printf %s "$1" | tr 'A-Z' 'a-z' | tr -cs 'a-z0-9' _ | cut -c1-30)
+  hash=$(printf %s "$1" | git hash-object --stdin | cut -c1-8)
+  echo "${base}__${slug}_${hash}"
+}
+databases() {
+  psql -XAtq -d postgres -v ON_ERROR_STOP=1 -v prefix="${base}__" \
+    <<<"SELECT datname FROM pg_database WHERE starts_with(datname, :'prefix')"
+}
+current() {
+  local branch
+  branch=$(git symbolic-ref --quiet --short HEAD) ||
+    { echo "Not on a Git branch" >&2; return 1; }
+  name "$branch"
+}
 
-Those sound similar until you look at lifecycle and authority.
+case ${1:-use} in
+  use)    # create the database if it is missing, then print its name
+    db=$(current); existing=$(databases)
+    grep -qxF "$db" <<<"$existing" || createdb --template "$base" "$db"
+    echo "$db" ;;
+  reset)  # throw the branch database away and copy the template again
+    db=$(current)
+    dropdb --if-exists --force "$db"
+    createdb --template "$base" "$db"
+    echo "$db" ;;
+  stale)  # list databases whose Git branch no longer exists here
+    existing=$(databases)
+    live=$(git for-each-ref --format='%(refname:short)' refs/heads |
+      while IFS= read -r branch; do name "$branch"; done)
+    grep -vxF "$live" <<<"$existing" || true ;;
+  *) echo "Usage: db-branch [use|reset|stale]" >&2; exit 2 ;;
+esac
+```
 
-An agent may run a migration, generate a query, create sample rows, test rollback behavior, or inspect schema several times in a loop. If the branch is attached to a preview environment, you now have to decide whether the agent should receive that environment's credentials, whether its writes are allowed to persist, and who cleans up the branch when the agent stops halfway through.
+Prepare `shop_main` once by loading your schema and seed data. The [template database guide](/blog/postgres-template-database-vs-task-sandbox) shows how to close it to connections so copies never fail. Then, inside your repository:
 
-Branching platforms often can support ephemeral use. Neon, for example, documents branches with expiration for temporary environments. But the mental model is still usually a branch in a database platform. That branch may be part of a PR workflow, a preview deployment, a staging environment, or a provider account with its own billing and access rules.
+```bash
+PGDATABASE=$(./db-branch) && export PGDATABASE   # create or reuse this branch's database
+./db-branch reset                  # start again from shop_main
+./db-branch stale                  # databases whose Git branch is gone
+```
 
-For agent work, the smaller primitive is often cleaner:
+Run the first line again after you switch branches. `reset` disconnects anyone using the branch's database and deletes everything in it.
 
-1. Create one database for one task.
-2. Create one role scoped to that database.
-3. Let the agent run SQL only inside that database.
-4. Track the database in metadata.
-5. Delete it automatically or explicitly when the task is done.
+`stale` lists every database whose name starts with `shop_main__` and matches no local branch in this clone. That can include one you named yourself, or one that belongs to another clone. Read the list. If every name on it can go, run:
 
-That is not a replacement for branching. It is a narrower control plane for agent database work.
+```bash
+./db-branch stale | xargs -r -n1 dropdb
+```
 
-## What A Disposable Postgres Sandbox Is
+Three details matter:
 
-A disposable Postgres sandbox is a temporary database created for a specific piece of work.
+- **The name ends in a hash.** PostgreSQL cuts names at 63 bytes. When we created databases for two long branch names that differed only at the end, the second failed with `already exists`. The hash keeps them apart. It must fit too, so the script refuses a template name longer than 22 characters. Use plain ASCII letters.
+- **`reset` is the merge check.** After other work lands on main, rebuild `shop_main`, run `reset`, then run your migrations and tests.
+- **Use a different `DB_TEMPLATE` name for each repository and each separate clone.** Otherwise one lists the other's databases as stale.
 
-In PGSandbox, that means a local MCP server creates a real Postgres database and a scoped login role against Postgres you already control. The [architecture docs](https://pgsandbox.dev/docs/architecture/) describe the resource model as one database, one login role, scoped credentials, a TTL, and optional labels for task, repo, branch, or agent.
+These copies still share one server, including its logins and settings. A process that can connect as an administrator can reach all of them.
 
-The [MCP tool contract](https://pgsandbox.dev/docs/mcp-tools/) is intentionally narrow. It includes tools such as `create_database`, `clone_database`, `run_sql`, `describe_schema`, `delete_database`, and `cleanup_expired`. The point is not to turn an agent into a database administrator. The point is to give it enough database lifecycle to prove work safely.
+## Which kind of branch do you need?
 
-That gives you a different default from a shared development database:
+| You need | Use |
+| --- | --- |
+| A quick copy of production-sized data | A copy-on-write provider, such as Neon, Xata or Aurora |
+| A preview app with its own login and storage | Supabase branches, or your host's preview setup |
+| A database per Git branch on your laptop | The script above |
+| A separate server for each test run, pull request or coding agent | A container, or a disposable sandbox |
 
-- The agent does not need to write into shared state.
-- The task has a named database and role.
-- Destructive work is bounded to a database created for the task.
-- Cleanup can target only PGSandbox-created resources.
-- The database can be created empty or cloned from an existing Postgres source when realistic data matters.
+A sandbox differs from a branch in one way that matters: it is not tied to a parent database. It starts from a prepared copy, runs one job and is deleted. That suits tests and coding agents. It does not suit a preview app that must stay up for a week.
 
-PGSandbox is not a hosted database branching provider today. It manages a local Postgres cluster by default, and setup can install missing PostgreSQL binaries through a supported package manager when available. You can also configure an explicit external Postgres profile. It gives agents a disposable database workflow through MCP; it does not replace Neon, Supabase, PlanetScale, Xata, RDS, or your existing hosted database platform.
+[PGSandbox](/), which publishes this guide, makes that last kind. You prepare a template from your migrations and made-up rows, and each run gets its own PostgreSQL server that is deleted within three hours. Its [GitHub Action](/docs/github-actions) gives each pull request a database copied from the main branch's template, runs the new migrations there and comments with what changed. The hosted service is in beta and [by invitation](/waitlist). The [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) is free and open source, and works on Linux.
 
-That distinction is the product boundary.
+It is not a way to branch production. It does not host your main database or copy live data. If you need those, choose one of the providers above.
 
-## Branching vs Sandboxes: The Real Decision
+## FAQ
 
-The best choice depends on what you are trying to isolate.
+### Is a database branch the same as a backup?
 
-If you are isolating an environment, use database branching.
+No. Do not rely on a branch as your only copy. Neon can also [restore to an earlier point](https://neon.com/docs/introduction/branching), but only as far back as the history you keep.
 
-If you are isolating an agent task, use a disposable sandbox.
+### Do I need a branch for every pull request?
 
-Here is the practical version.
+Only for pull requests that change the schema or depend on specific data. For the rest, [resetting one test database](/blog/reset-postgres-database-between-tests) is quicker. If you do create one each time, delete it when the pull request closes.
 
-### Choose Database Branching When The Branch Is Part Of A Product Workflow
+### Can I test a migration without branching?
 
-Database branching fits when the database environment needs to map to a human workflow:
+Yes. Any copy with realistic rows will do. Our [migration testing guide](/blog/database-migration-testing-agent-pr) shows eight migrations that pass on empty tables, and what they do when rows exist.
 
-- A pull request needs a preview app.
-- QA needs a stable branch for several days.
-- A developer needs a personal branch that can be reset from parent state.
-- A team wants staging, dev, or test environments managed inside a hosted database platform.
-- You need provider-level restore, point-in-time behavior, branch management, or integration with GitHub/Vercel-style deployment flows.
+## How we tested
 
-Branching also fits when the team already uses a provider where branch lifecycle, credentials, billing, and preview environment creation are first-class.
-
-If the branch is going to be shared by people, CI, or app infrastructure, it should probably be a real branch in your database platform.
-
-### Choose Disposable Sandboxes When The Database Belongs To One Agent Task
-
-A disposable sandbox fits when the [database sandbox](https://pgsandbox.dev/blog/what-is-database-sandbox/) exists only so an agent can prove one unit of work:
-
-- Apply a migration and inspect the final schema.
-- Reproduce a bug with a small seed state.
-- Generate SQL and test it against real Postgres.
-- Load a source database into a temporary target.
-- Validate a destructive query without touching shared development state.
-- Give each agent run its own database instead of asking agents to coordinate on one shared dev database.
-
-This is where PGSandbox is deliberately small. It gives the agent a database lifecycle, not a full hosted platform. The admin connection creates and tracks resources. The sandbox role runs task SQL. Cleanup deletes tracked resources with the configured prefix.
-
-If you want the task-database version as an implementation checklist, see [how to create a Postgres test database for agent SQL](https://pgsandbox.dev/blog/how-to-create-postgres-test-database-agent-sql/). It turns the sandbox idea into a repeatable proof loop for migrations, seed data, generated queries, bounded output, and cleanup.
-
-That shape is boring in the right way. For many backend tasks, you do not need a new platform branch. You need a place where the agent can be wrong without making shared state confusing.
-
-## The Data Question
-
-The hardest part of any database branching or sandbox workflow is not the word "branch." It is data.
-
-Do you need production-shaped data? Synthetic data? Schema only? A small fixture? A recent backup? Masked rows?
-
-Different branching platforms answer that differently. Neon and Xata-style copy-on-write models can make full-data branches fast. Supabase's current docs say new branches do not start with data from the main project, which reduces sensitive-data exposure and pushes teams toward seed files when data is needed. PlanetScale Postgres currently documents empty branches or branches restored from backup.
-
-Disposable sandboxes have the same data question, but the lifecycle is explicit. PGSandbox's clone backend creates an empty sandbox, runs `pg_dump` against the source database with ownership and privileges omitted, and streams the dump into `pg_restore` connected as the sandbox role. The PostgreSQL docs describe [`pg_dump`](https://www.postgresql.org/docs/current/app-pgdump.html) as exporting a single database and making consistent backups without blocking readers or writers, while [`pg_restore`](https://www.postgresql.org/docs/current/app-pgrestore.html) restores archives created by `pg_dump`.
-
-That clone path is useful when an agent needs realistic database shape. It is not a permission slip to hand production data to an agent. If the source has sensitive data, use masking, reduction, explicit approval, or a non-production source before the restore.
-
-The safe rule is simple: choose the smallest data shape that proves the task.
-
-If the task does need realistic source state, use a clone workflow that keeps the source read-only and restores into a disposable destination. The [Postgres clone database sandbox guide](https://pgsandbox.dev/blog/how-to-clone-postgres-database-sandbox/) walks through that safer path for agent workflows.
-
-## A Decision Checklist
-
-Use this before you wire a coding agent to a database workflow.
-
-1. Is this database meant to support a preview environment or a task?
-2. Does it need to live after the agent finishes?
-3. Who owns cleanup?
-4. Does the agent need real data, synthetic data, or schema only?
-5. Can the agent use a scoped role instead of shared credentials?
-6. Can destructive operations be limited to resources created for this task?
-7. Will a human need to inspect the environment after the task?
-8. Is the cost model clear if many branches or sandboxes are created?
-
-If the database maps to a PR, QA environment, or developer workspace, database branching is likely the better primitive.
-
-If the database maps to one agent run, a disposable sandbox is usually easier to reason about.
-
-The same rule shows up in the [Postgres MCP server safety checklist](https://pgsandbox.dev/blog/postgres-mcp-server-safety-checklist/): a database tool becomes much easier to review when the server exposes a narrow tool surface, the Postgres credentials have a small blast radius, and every task database has a cleanup path.
-
-## How PGSandbox Fits Alongside Branching Platforms
-
-PGSandbox is not trying to be Neon, Supabase, PlanetScale, or Xata.
-
-Those tools can be the right place to host production, staging, previews, and branch-aware workflows. PGSandbox is for the local-first agent loop where the MCP client needs a safe Postgres target for a task.
-
-A team could use both:
-
-- Keep the main app database on a managed Postgres platform.
-- Use provider branching for preview environments and longer-lived development branches.
-- Use PGSandbox when a coding agent needs an isolated Postgres database for a task.
-- Clone from an approved source into a disposable sandbox when realistic data shape is required.
-- Delete the sandbox when the work is done.
-
-That division keeps the branch as an environment concern and the sandbox as an agent execution concern.
-
-For teams that are already giving agents database access, this is the main operational improvement: stop making the agent choose between shared credentials and no database proof. Give it a real database, but make the database disposable, scoped, and tracked.
-
-## Bottom Line
-
-Database branching is valuable infrastructure. It is the right abstraction when the database needs to follow application branches, preview environments, staging flows, or team-level testing.
-
-Disposable Postgres sandboxes are a better abstraction when a coding agent needs to prove one task against real Postgres without inheriting a long-lived environment.
-
-The practical architecture is not either/or. Use branching for environments. Use task sandboxes for agent work. When you want the agent path, the [PGSandbox install guide](https://pgsandbox.dev/docs/install/) shows how to connect a local MCP client to Postgres you already control.
+On December 29, 2026 we ran the merge pairs, the SQL and the script on new PostgreSQL 17.12, 18.0 and 19.0 servers on Linux, with the same results on all three. The `file_copy_method` setting exists only from version 18. The script was tried with long names, quotes and capital letters in branch names, deleted branches and a detached checkout. We did not test macOS, or a file system that can share blocks.

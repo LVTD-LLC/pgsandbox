@@ -29,7 +29,7 @@ This guide covers schema and data changes inside one Postgres database. Moving d
 
 The last row is the dangerous one. The command exits 0, the schema looks right, and one order has lost its total. Only a check on the data finds it.
 
-CI usually builds its database by replaying every migration from nothing. That proves a new install works. It says nothing about the database you already have.
+CI usually builds its database by replaying every migration from nothing. That proves a new install works. It says nothing about the database you already have. Nor does it tell you what happens when [two branches change the same table](/blog/database-branching-vs-postgres-sandboxes).
 
 ## 1. Build a template of the old schema, with awkward rows
 
