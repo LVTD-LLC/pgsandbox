@@ -177,4 +177,4 @@ Dump again and build under a new name, such as `shop-v2-pg17`. Delete the old te
 
 ### What is the difference between a clone and a branch?
 
-A branch shares storage with its parent and is usually managed by the database platform. A copy from a template is an independent cluster you create and throw away. The [branching comparison](/blog/database-branching-vs-postgres-sandboxes) covers when each fits, and [what is a database sandbox](/blog/what-is-database-sandbox) explains the model.
+A branch is managed by the database platform. Some providers share the parent's storage and data, and others start the branch empty. A copy from a template is an independent cluster you create and throw away. The [database branching guide](/blog/database-branching-vs-postgres-sandboxes) compares the providers, and [what is a database sandbox](/blog/what-is-database-sandbox) explains the model.

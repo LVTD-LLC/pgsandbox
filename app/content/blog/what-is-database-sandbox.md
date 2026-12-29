@@ -51,7 +51,7 @@ If Docker is not available, in-process options exist too. PGlite runs a WASM bui
 
 ### Database branching
 
-Some hosted Postgres platforms can create a branch of a database, usually tied to a pull request, preview app, or developer workspace. Branches are environment primitives: they are meant to live for days, be shared by a team, and follow the platform's backup and billing model. [Database branching vs disposable Postgres sandboxes](/blog/database-branching-vs-postgres-sandboxes/) compares the two in more detail.
+Some hosted Postgres platforms can create a branch of a database, usually tied to a pull request, preview app, or developer workspace. Some branches start with all of the parent's data and others start empty. They follow the platform's backup and billing model. Our [database branching guide](/blog/database-branching-vs-postgres-sandboxes) compares five providers and shows which migration conflicts Git misses.
 
 ### Template copies
 
