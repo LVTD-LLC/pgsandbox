@@ -174,6 +174,9 @@ async fn legal_pages_render_and_list_only_enabled_services(pool: PgPool) {
     let (_, _, privacy) = send(&app, get("/privacy", None)).await;
     assert_eq!(privacy.contains("<strong>Mailgun</strong>"), cfg!(feature = "auth"));
     assert_eq!(privacy.contains("waitlist form"), cfg!(feature = "auth"), "the waitlist stores an email and a note");
+    assert_eq!(privacy.contains("opening an invitation"), cfg!(feature = "auth"), "an invitation link sets a cookie");
+    assert_eq!(privacy.contains("connecting an app"), cfg!(feature = "mcp"));
+    assert_eq!(privacy.contains("cookie that lasts up to a year"), cfg!(feature = "posthog-web"));
     assert!(!privacy.contains("alert service"), "no alert service is set");
     assert!(!privacy.contains("Cloudflare"), "Turnstile is off until its keys are set");
     assert_eq!(privacy.contains("<strong>Google</strong>"), cfg!(feature = "google"));
