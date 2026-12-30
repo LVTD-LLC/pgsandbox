@@ -40,7 +40,7 @@ If you write or choose a Postgres MCP server, check that its error result keeps 
 - the constraint, table or column name when Postgres supplied one
 - a note on whether the transaction was rolled back
 
-It should leave out connection strings and passwords. The model will copy whatever it sees into commits, PR descriptions and chat. The [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/) covers the rest of that boundary.
+It should leave out connection strings and passwords. The model will copy whatever it sees into commits, PR descriptions and chat. The [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist) covers the rest of that boundary.
 
 ## The routing table
 
@@ -73,7 +73,7 @@ PostgreSQL's [serialization failure handling](https://www.postgresql.org/docs/cu
 
 The same page says `23505` and `23P01` are sometimes worth retrying, for example when two writers picked the same new key after reading the current keys. Treat that as an exception you opt into for specific code paths, not a default. An agent that retries every unique violation will spin on real duplicates.
 
-A deadlock that keeps happening is a design bug. Retrying keeps the run alive; making both code paths take locks in the same order fixes it. The [deadlock and lock timeout guide](/blog/test-postgres-deadlocks-lock-timeouts/) and the [serialization retry guide](/blog/test-postgres-serialization-failure-retries/) go deeper on each.
+A deadlock that keeps happening is a design bug. Retrying keeps the run alive; making both code paths take locks in the same order fixes it. The [deadlock and lock timeout guide](/blog/test-postgres-deadlocks-lock-timeouts) and the [serialization retry guide](/blog/test-postgres-serialization-failure-retries) go deeper on each.
 
 ## 55P03 and 57014 look alike but are not
 
@@ -81,7 +81,7 @@ Both can say "canceling statement due to...". The code tells you which.
 
 `55P03` means the statement waited longer than `lock_timeout` for a lock another session holds. The SQL may be fine. Back off and retry, and if it repeats, look at `pg_stat_activity` and `pg_locks` for the blocker.
 
-`57014` means the statement itself was canceled, either by `statement_timeout` or by an explicit cancel request. Retrying the same slow query usually times out again, so the agent should narrow the query, add an index or predicate, or report that the work is too large. The [query cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation/) separates server timeouts, client cancels and outer process deadlines.
+`57014` means the statement itself was canceled, either by `statement_timeout` or by an explicit cancel request. Retrying the same slow query usually times out again, so the agent should narrow the query, add an index or predicate, or report that the work is too large. The [query cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation) separates server timeouts, client cancels and outer process deadlines.
 
 ## Connection failures may have no SQLSTATE
 

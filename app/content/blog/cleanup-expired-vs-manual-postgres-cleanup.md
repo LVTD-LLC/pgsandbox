@@ -154,7 +154,7 @@ Use this policy when several agents or repos share local Postgres profiles:
 
 That policy gives agents a narrow path most of the time and leaves manual SQL for cases where an operator actually needs database-admin authority.
 
-For a concrete taxonomy, use the [owner and label policy for shared PGSandbox profiles](/blog/owner-label-policy-shared-pgsandbox-profiles/). It turns the table above into repeatable `owner`, `repo`, `task`, `workflow`, and `retention` fields that cleanup can select safely.
+For a concrete taxonomy, use the [owner and label policy for shared PGSandbox profiles](/blog/owner-label-policy-shared-pgsandbox-profiles). It turns the table above into repeatable `owner`, `repo`, `task`, `workflow`, and `retention` fields that cleanup can select safely.
 
 ## What a PR-ready cleanup note should include
 
@@ -199,7 +199,7 @@ A name prefix is useful evidence, not proof. Prefer metadata fields when they ex
 
 `FORCE` is a connection-handling option, not a resource-selection policy. PostgreSQL documents cases where it still will not terminate blockers such as prepared transactions, active logical replication slots, or subscriptions.
 
-If a disposable database contains prepared transactions, recover their recorded decisions before retrying deletion. The [PostgreSQL two-phase commit testing workflow](/blog/test-postgres-two-phase-commit/) demonstrates exact-GID inspection, cross-session commit and rollback, and the zero-prepared-transaction exit check.
+If a disposable database contains prepared transactions, recover their recorded decisions before retrying deletion. The [PostgreSQL two-phase commit testing workflow](/blog/test-postgres-two-phase-commit) demonstrates exact-GID inspection, cross-session commit and rollback, and the zero-prepared-transaction exit check.
 
 ### Mistake: deleting databases but leaving roles behind
 
@@ -211,9 +211,9 @@ Labels are the difference between "clean up whatever this owner touched" and "cl
 
 ## Related pages
 
-- [How to Use cleanup_expired for Stale PGSandbox Resources](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/)
-- [Owner and Label Policy for Shared PGSandbox Profiles](/blog/owner-label-policy-shared-pgsandbox-profiles/)
-- [Postgres MCP Server Safety Checklist for Coding Agents](/blog/postgres-mcp-server-safety-checklist/)
-- [How to Run Agent SQL with Bounded Postgres Results](/blog/postgres-run-sql-bounded-results/)
-- [MCP tool contract](/docs/mcp-tools/)
-- [Architecture](/docs/architecture/)
+- [How to Use cleanup_expired for Stale PGSandbox Resources](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources)
+- [Owner and Label Policy for Shared PGSandbox Profiles](/blog/owner-label-policy-shared-pgsandbox-profiles)
+- [Postgres MCP Server Safety Checklist for Coding Agents](/blog/postgres-mcp-server-safety-checklist)
+- [How to Run Agent SQL with Bounded Postgres Results](/blog/postgres-run-sql-bounded-results)
+- [MCP tool contract](/docs/mcp)
+- [Architecture](/docs/getting-started)

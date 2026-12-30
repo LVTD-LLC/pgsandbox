@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30
+
+- Add ephemeral databases to the database sandbox post: two tested scripts that create and delete a temporary database or server, what `DROP DATABASE` leaves behind or refuses to drop, and a cleanup query for interrupted runs.
+- Point internal links in blog posts at final addresses instead of redirects.
+
 ## 2026-12-29
 
 - Rewrite the database branching post as a tested guide: what a new branch contains on five providers, five pairs of migrations run together in both orders, PostgreSQL 18's `file_copy_method = clone`, and a script that keeps one local database per Git branch. Link it from three related posts.

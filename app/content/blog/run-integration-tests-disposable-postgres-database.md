@@ -10,7 +10,7 @@ To run integration tests in a disposable Postgres database, create a fresh datab
 
 This guide shows that flow with the open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox): build a template once, copy it for every run, and clean up with a shell `trap` plus a TTL. It also shows the hosted `./pg-cloud` option for jobs that should not install PostgreSQL server tools.
 
-If your tests already start containers, compare this with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes/). If you want the database inside the test process, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests/). PGlite allows only one connection at a time, so it cannot run lock, isolation or deadlock tests that need several real sessions.
+If your tests already start containers, compare this with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes). If you want the database inside the test process, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests). PGlite allows only one connection at a time, so it cannot run lock, isolation or deadlock tests that need several real sessions.
 
 ## What a disposable test database needs
 
@@ -21,7 +21,7 @@ A database counts as disposable when four things are true:
 - **No shared mutable state.** Two runs, or two shards of one run, cannot see each other's writes.
 - **Guaranteed cleanup.** Deletion happens on success, on failure and, through an expiry, when the job is killed.
 
-Each PGSandbox run is a separate PostgreSQL cluster copied from a stopped template, so cluster-level settings are isolated too. For the difference between this and `CREATE DATABASE ... TEMPLATE`, see [template databases vs task sandboxes](/blog/postgres-template-database-vs-task-sandbox/).
+Each PGSandbox run is a separate PostgreSQL cluster copied from a stopped template, so cluster-level settings are isolated too. For the difference between this and `CREATE DATABASE ... TEMPLATE`, see [template databases vs task sandboxes](/blog/postgres-template-database-vs-task-sandbox).
 
 ## Build the template once
 
@@ -57,7 +57,7 @@ uv run --with pytest --with 'psycopg[binary]' pytest -q tests
 
 The `trap ... EXIT` line deletes the run when the script exits for any reason the shell can handle: passing tests, failing tests, or an error under `set -e`. Your test command's exit status is still the script's exit status, so CI reports the right result.
 
-Run your migrations in the template, not in each test run. The point of the template is that every copy starts already migrated. If the migration itself is what you're changing, see the [migration testing workflow](/blog/database-migration-testing-agent-pr/).
+Run your migrations in the template, not in each test run. The point of the template is that every copy starts already migrated. If the migration itself is what you're changing, see the [migration testing workflow](/blog/database-migration-testing-agent-pr).
 
 ## Set a TTL longer than the test run
 
@@ -69,7 +69,7 @@ Run your migrations in the template, not in each test run. The point of the temp
 * * * * * /opt/pgsandbox/pgsandbox reap
 ```
 
-If you use a custom `PGSANDBOX_HOME`, give cron the same absolute directory. Templates are never reaped. Pick a TTL that covers the slowest normal run plus time to inspect a failure. The [TTL guide](/blog/postgres-sandbox-ttl-values/) and the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) cover the trade-offs.
+If you use a custom `PGSANDBOX_HOME`, give cron the same absolute directory. Templates are never reaped. Pick a TTL that covers the slowest normal run plus time to inspect a failure. The [TTL guide](/blog/postgres-sandbox-ttl-values) and the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) cover the trade-offs.
 
 To keep a failed database for inspection, leave out the `trap` and run `./pgsandbox delete ID` when you are done. The TTL still removes it if you forget.
 

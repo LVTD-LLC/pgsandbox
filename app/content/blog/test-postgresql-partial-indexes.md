@@ -220,7 +220,7 @@ Do not set `enable_seqscan = off` in the main test. It shows that an index path 
 
 Do not seed ten rows and require an index scan. A sequential scan is often correct for a one-page table. Seed enough data, skewed the way production is skewed, to reflect the decision the index was built for.
 
-Do not run `EXPLAIN ANALYZE` on a modifying statement outside a transaction you roll back, because `ANALYZE` executes the statement. Plain `EXPLAIN (FORMAT JSON)` has no side effects. The [Postgres EXPLAIN plan guide](/blog/postgres-explain-plan-agent-sql/) covers plan evidence in more depth.
+Do not run `EXPLAIN ANALYZE` on a modifying statement outside a transaction you roll back, because `ANALYZE` executes the statement. Plain `EXPLAIN (FORMAT JSON)` has no side effects. The [Postgres EXPLAIN plan guide](/blog/postgres-explain-plan-agent-sql) covers plan evidence in more depth.
 
 ## Check prepared statements in one session
 
@@ -346,6 +346,6 @@ The query may not imply the predicate, a parameter may hide the value at plannin
 
 ### Why use a disposable database?
 
-The test applies real DDL, seeds planner-relevant data and triggers uniqueness errors on purpose. A [database sandbox](/blog/what-is-database-sandbox/) gives each run a clean starting state and removes it afterwards. For running a whole suite this way, see [integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database/).
+The test applies real DDL, seeds planner-relevant data and triggers uniqueness errors on purpose. A [database sandbox](/blog/what-is-database-sandbox) gives each run a clean starting state and removes it afterwards. For running a whole suite this way, see [integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database).
 
 *Tested December 18, 2026 with PostgreSQL 17.12 through the PGSandbox runner, Python psycopg 3 and node-postgres 8.23.1.*

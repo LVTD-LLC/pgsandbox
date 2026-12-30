@@ -297,7 +297,7 @@ if __name__ == "__main__":
 
 The inner `conn.transaction()` around the denied insert becomes a savepoint because it is nested inside Tenant A's outer transaction. Psycopg rolls that savepoint back when PostgreSQL reports `42501`, allowing the test to prove that the accepted same-tenant insert remains part of the outer transaction.
 
-The [savepoint and partial rollback guide](/blog/test-postgres-savepoints-partial-rollbacks/) covers that recovery mechanism in detail. Here, the savepoint is test plumbing; the authorization decision is the result under test.
+The [savepoint and partial rollback guide](/blog/test-postgres-savepoints-partial-rollbacks) covers that recovery mechanism in detail. Here, the savepoint is test plumbing; the authorization decision is the result under test.
 
 ## 2. Run the proof with PGSandbox
 
@@ -316,11 +316,11 @@ pgsandbox with-database \
      python tests/postgres_rls_proof.py
 ```
 
-The [disposable Postgres integration-test workflow](/blog/run-integration-tests-disposable-postgres-database/) explains the session envelope. PGSandbox creates the database and scoped login, injects `PGSANDBOX_DATABASE_URL`, captures bounded redacted output, and applies the requested cleanup policy.
+The [disposable Postgres integration-test workflow](/blog/run-integration-tests-disposable-postgres-database) explains the session envelope. PGSandbox creates the database and scoped login, injects `PGSANDBOX_DATABASE_URL`, captures bounded redacted output, and applies the requested cleanup policy.
 
 Use `--cleanup always` in CI and inspect its result. During investigation, `--cleanup on-success` can retain a failed sandbox for inspection using the safe database identifier returned by PGSandbox. Delete it explicitly after inspection. TTL marks eligibility for `cleanup_expired`, not automatic deletion; after expiry, invoke that cleanup explicitly or through a user-owned scheduler and inspect its result. Keep cleanup scoped to the intended profile and resources. Do not print or save the injected database URL.
 
-If you use the MCP lifecycle tools instead of the CLI, call `create_database`, obtain the task connection through the configured secret-handling path, run the harness as one process, then call `delete_database`. The [MCP tool contract](/docs/mcp-tools/) keeps lifecycle authority separate from task SQL.
+If you use the MCP lifecycle tools instead of the CLI, call `create_database`, obtain the task connection through the configured secret-handling path, run the harness as one process, then call `delete_database`. The [MCP tool contract](/docs/mcp) keeps lifecycle authority separate from task SQL.
 
 ## 3. Verify the policy, not only query results
 

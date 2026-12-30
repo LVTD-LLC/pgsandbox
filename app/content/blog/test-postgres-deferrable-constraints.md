@@ -78,7 +78,7 @@ A reviewable deferrable-constraint test should answer five questions:
 
 The distinction between the two failure boundaries is the useful part. A forced `IMMEDIATE` checkpoint gives a precise assertion inside a larger transaction. A commit-time case proves the application path handles an exception raised while the transaction context exits, not only while an individual SQL statement runs.
 
-This fits the broader [database migration testing workflow](/blog/database-migration-testing-agent-pr/): apply the real migration, inspect the installed object, exercise both sides of the behavior, and attach bounded evidence to the PR. It also complements the [savepoint and partial rollback guide](/blog/test-postgres-savepoints-partial-rollbacks/) when the application needs to recover from an expected failure without discarding unrelated outer work.
+This fits the broader [database migration testing workflow](/blog/database-migration-testing-agent-pr): apply the real migration, inspect the installed object, exercise both sides of the behavior, and attach bounded evidence to the PR. It also complements the [savepoint and partial rollback guide](/blog/test-postgres-savepoints-partial-rollbacks) when the application needs to recover from an expected failure without discarding unrelated outer work.
 
 ## 1. Inspect the installed constraint mode
 
@@ -304,7 +304,7 @@ PostgreSQL assigns SQLSTATE `23503` to `foreign_key_violation` and `23505` to `u
 
 ## 3. Run the proof with PGSandbox
 
-Install PGSandbox and confirm the configured PostgreSQL target by following the [setup guide](/docs/install/). PGSandbox creates a tracked database and scoped login role on the managed-local runtime or explicit profile you select. Setup can install missing PostgreSQL binaries through a supported package manager when available; PGSandbox does not provide hosted databases.
+Install PGSandbox and confirm the configured PostgreSQL target by following the [setup guide](/docs/getting-started). PGSandbox creates a tracked database and scoped login role on the managed-local runtime or explicit profile you select. Setup can install missing PostgreSQL binaries through a supported package manager when available; PGSandbox does not provide hosted databases.
 
 Add Psycopg to the test environment, then run the proof as one bounded child process:
 
@@ -318,7 +318,7 @@ pgsandbox with-database \
   -- python tests/postgres_deferrable_constraint_proof.py
 ```
 
-Use the version or profile that matches production. The [PGSandbox MCP tool contract](/docs/mcp-tools/) documents the same task database, scoped credential, TTL, and cleanup boundaries available to coding agents.
+Use the version or profile that matches production. The [PGSandbox MCP tool contract](/docs/mcp) documents the same task database, scoped credential, TTL, and cleanup boundaries available to coding agents.
 
 Do not print `PGSANDBOX_DATABASE_URL` in CI output or PR comments. Record the selected profile or PostgreSQL major, child exit status, structured assertion result, and cleanup status. Keep the credential-bearing URL inside the child process environment.
 
@@ -337,7 +337,7 @@ Each assertion rejects a different false positive:
 
 The final-state query is essential. A test can catch the right exception while accidentally committing setup rows from a previous transaction. Fixed identifiers and exact ordered rows make leakage visible.
 
-If the application deliberately uses savepoints, add a case that wraps the expected validation failure in a nested transaction and proves the outer transaction can continue. Follow the [partial rollback proof](/blog/test-postgres-savepoints-partial-rollbacks/) rather than sending more commands to an aborted transaction.
+If the application deliberately uses savepoints, add a case that wraps the expected validation failure in a nested transaction and proves the outer transaction can continue. Follow the [partial rollback proof](/blog/test-postgres-savepoints-partial-rollbacks) rather than sending more commands to an aborted transaction.
 
 ## 5. Adapt the proof to unique, primary-key, and exclusion constraints
 
@@ -345,7 +345,7 @@ Keep the same five boundaries and change the temporary violation:
 
 - **Deferrable unique constraint:** give two rows the same protected value, repair one before validation, then leave a duplicate unrepaired and expect SQLSTATE `23505`.
 - **Deferrable primary key:** exercise the key rewrite or reorder that requires temporary duplication, then assert the complete final key set.
-- **[Deferrable exclusion constraint](/blog/test-postgresql-exclusion-constraints/):** create a temporary overlap, repair the range before validation, then prove the operator truth table, SQLSTATE `23P01`, and final state.
+- **[Deferrable exclusion constraint](/blog/test-postgresql-exclusion-constraints):** create a temporary overlap, repair the range before validation, then prove the operator truth table, SQLSTATE `23P01`, and final state.
 - **Deferrable foreign key:** insert child before parent, or update related keys in an order that is temporarily invalid, then assert SQLSTATE `23503` for the unrepaired path.
 
 Do not use a deferrable constraint as an `INSERT ... ON CONFLICT` arbiter. PostgreSQL documents that deferrable constraints cannot serve that role. If the application depends on `ON CONFLICT`, add a migration test that proves the chosen non-deferrable unique index or constraint still supports the intended statement.
@@ -370,7 +370,7 @@ Deferrable constraint proof
 - cleanup: sandbox deleted
 ```
 
-Link the test file and migration in the PR. Do not attach database URLs, passwords, or unbounded query dumps. The [bounded SQL evidence guide](/blog/postgres-run-sql-bounded-results/) shows how to keep database proof compact enough for an agent and reviewer to inspect.
+Link the test file and migration in the PR. Do not attach database URLs, passwords, or unbounded query dumps. The [bounded SQL evidence guide](/blog/postgres-run-sql-bounded-results) shows how to keep database proof compact enough for an agent and reviewer to inspect.
 
 ## PostgreSQL deferrable constraint testing FAQ
 
@@ -396,4 +396,4 @@ An unrepaired deferred violation is discovered during commit. Drivers such as Ps
 
 ### Why use a disposable database for this test?
 
-Deferral tests intentionally create invalid intermediate states, force transaction failures, and often rerun migrations. A disposable [Postgres database sandbox](/blog/what-is-database-sandbox/) keeps those destructive checks task-scoped and gives the agent an explicit cleanup result without granting it a shared application credential.
+Deferral tests intentionally create invalid intermediate states, force transaction failures, and often rerun migrations. A disposable [Postgres database sandbox](/blog/what-is-database-sandbox) keeps those destructive checks task-scoped and gives the agent an explicit cleanup result without granting it a shared application credential.

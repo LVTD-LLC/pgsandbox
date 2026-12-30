@@ -110,7 +110,7 @@ Poor owner values:
 | Secrets, database URLs, or hostnames | They should never enter metadata or PR notes. |
 | One-off random ids only | Hard for humans to group during recovery. |
 
-The owner should be stable enough to support per-owner quotas. PGSandbox supports optional per-owner active sandbox quotas in profile config, so a high-cardinality owner value can make quota behavior less useful. The [Postgres sandbox quota guide](/blog/postgres-sandbox-quotas-coding-agents/) shows how exact owner matching, TTL state, and profile scope determine the active count.
+The owner should be stable enough to support per-owner quotas. PGSandbox supports optional per-owner active sandbox quotas in profile config, so a high-cardinality owner value can make quota behavior less useful. The [Postgres sandbox quota guide](/blog/postgres-sandbox-quotas-coding-agents) shows how exact owner matching, TTL state, and profile scope determine the active count.
 
 ## A label taxonomy that survives cleanup
 
@@ -215,7 +215,7 @@ Then:
 }
 ```
 
-Only run destructive cleanup after the dry-run output matches the intended work. This follows the same pattern as the [cleanup_expired stale resource guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/).
+Only run destructive cleanup after the dry-run output matches the intended work. This follows the same pattern as the [cleanup_expired stale resource guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources).
 
 ## Cross-version cleanup needs stricter labels
 
@@ -264,7 +264,7 @@ If a database is outside PGSandbox metadata, PGSandbox should not delete it by n
 
 That is why label policy matters: it reduces the number of times a human has to reconstruct ownership from names and manual queries.
 
-For the full decision boundary, read the [cleanup_expired vs manual Postgres cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup/).
+For the full decision boundary, read the [cleanup_expired vs manual Postgres cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup).
 
 ## PR-ready proof format
 
@@ -345,7 +345,7 @@ If humans have to remember the label policy each time, it will drift. Put the po
 - task templates,
 - PR checklist examples.
 
-For PGSandbox, the [MCP tool contract](/docs/mcp-tools/) already names `owner` and `labels` as creation inputs. The policy layer should sit one level above that: "for this repo, use these values."
+For PGSandbox, the [MCP tool contract](/docs/mcp) already names `owner` and `labels` as creation inputs. The policy layer should sit one level above that: "for this repo, use these values."
 
 Example prompt language:
 
@@ -389,7 +389,7 @@ Branches get renamed and reused. Use branch as supporting context, not as the pr
 
 Some sandboxes should be deleted on success. Others should live until TTL for review. A `retention` label keeps that difference visible.
 
-The [Postgres sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) provides a retention-budget method and starting ranges for direct SQL checks, migration validation, repository commands, and human review holds.
+The [Postgres sandbox TTL guide](/blog/postgres-sandbox-ttl-values) provides a retention-budget method and starting ranges for direct SQL checks, migration validation, repository commands, and human review holds.
 
 ### Mistake: making labels too personal
 
@@ -415,9 +415,9 @@ No. Start with the default or explicit profile. Use all-version cleanup only whe
 
 ## Related pages
 
-- [Postgres Sandbox Quotas for Coding Agents](/blog/postgres-sandbox-quotas-coding-agents/)
-- [How to Use cleanup_expired for Stale PGSandbox Resources](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/)
-- [cleanup_expired vs Manual Postgres Cleanup for Agent Sandboxes](/blog/cleanup-expired-vs-manual-postgres-cleanup/)
-- [Postgres MCP Server Safety Checklist for Coding Agents](/blog/postgres-mcp-server-safety-checklist/)
-- [MCP tool contract](/docs/mcp-tools/)
-- [Architecture](/docs/architecture/)
+- [Postgres Sandbox Quotas for Coding Agents](/blog/postgres-sandbox-quotas-coding-agents)
+- [How to Use cleanup_expired for Stale PGSandbox Resources](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources)
+- [cleanup_expired vs Manual Postgres Cleanup for Agent Sandboxes](/blog/cleanup-expired-vs-manual-postgres-cleanup)
+- [Postgres MCP Server Safety Checklist for Coding Agents](/blog/postgres-mcp-server-safety-checklist)
+- [MCP tool contract](/docs/mcp)
+- [Architecture](/docs/getting-started)

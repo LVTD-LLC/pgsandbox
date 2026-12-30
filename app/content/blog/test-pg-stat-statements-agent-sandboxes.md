@@ -12,7 +12,7 @@ To test `pg_stat_statements` safely, configure it on the target PostgreSQL serve
 
 That separation is the important part. `pg_stat_statements` spans two scopes that are easy to blur: the module allocates shared state at PostgreSQL server startup, while its SQL views and functions are installed in individual databases. A coding agent should validate both scopes instead of retrying `CREATE EXTENSION` until something happens.
 
-PGSandbox does not add a special `pg_stat_statements` command. Its [MCP tool contract](/docs/mcp-tools/) provides the smaller lifecycle pieces: inspect profiles and extensions, create a scoped database, run bounded SQL, and remove tracked resources. Server configuration remains an explicit operator or profile concern.
+PGSandbox does not add a special `pg_stat_statements` command. Its [MCP tool contract](/docs/mcp) provides the smaller lifecycle pieces: inspect profiles and extensions, create a scoped database, run bounded SQL, and remove tracked resources. Server configuration remains an explicit operator or profile concern.
 
 ## In this guide
 
@@ -65,7 +65,7 @@ That gives the agent a clean recovery rule:
 - If preload is active but the view is missing, register the extension in the sandbox database.
 - If the view exists but the probe is absent, inspect role visibility, query filters, and collection settings.
 
-PGSandbox maps recognized preload failures to `extension_setup_required`. The [error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents/) explains why an agent should branch on that stable code instead of retrying blindly.
+PGSandbox maps recognized preload failures to `extension_setup_required`. The [error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents) explains why an agent should branch on that stable code instead of retrying blindly.
 
 ## 1. Configure the PostgreSQL profile
 
@@ -131,7 +131,7 @@ Create a disposable database on the configured profile and request the extension
 
 Use that input with `create_database`. PGSandbox checks `pg_available_extensions` in the new target, then runs `CREATE EXTENSION IF NOT EXISTS` through the profile admin connection after validating the profile's `allowedExtensions` policy. The installed extension remains lifecycle-admin-owned; the returned sandbox role does not gain extension-management authority. If extension installation fails, database creation is rolled back so the task does not continue with an ambiguous half-configured sandbox.
 
-This is where the cluster and database boundaries meet. The operator has prepared the server; the agent asks for the database-local object it needs. The returned sandbox role remains the credential for task SQL. The admin profile stays on the lifecycle side of the boundary described in the [PGSandbox architecture](/docs/architecture/).
+This is where the cluster and database boundaries meet. The operator has prepared the server; the agent asks for the database-local object it needs. The returned sandbox role remains the credential for task SQL. The admin profile stays on the lifecycle side of the boundary described in the [PGSandbox architecture](/docs/getting-started).
 
 `pg_stat_statements` is in the managed-local default allowlist. An explicit profile must authorize it in `allowedExtensions`; `extension_not_allowed` means that policy must be configured before provisioning.
 
@@ -207,7 +207,7 @@ LIMIT 10;
 
 The expected evidence is not a benchmark number. It is a row for the probe query, a call count consistent with the number of executions, the correct database/user scope, and timing fields that can be compared only within a controlled test. Do not turn a tiny disposable fixture into a production performance claim.
 
-For broader query-plan review, pair this collector check with the [Postgres EXPLAIN workflow](/blog/postgres-explain-plan-agent-sql/). `EXPLAIN` shows the plan for a specific statement; `pg_stat_statements` aggregates what actually ran. They answer related but different questions.
+For broader query-plan review, pair this collector check with the [Postgres EXPLAIN workflow](/blog/postgres-explain-plan-agent-sql). `EXPLAIN` shows the plan for a specific statement; `pg_stat_statements` aggregates what actually ran. They answer related but different questions.
 
 ## 6. Interpret collection settings before comparing results
 
@@ -251,7 +251,7 @@ For a clone-based test, use the two extension controls for their separate jobs:
 - `extensions` requests database-local extensions that should exist in the target before restore.
 - `excludeSourceExtensions` adds other source-only extension entries that should be omitted; `pg_stat_statements` is already in the default exclusion set.
 
-Only request `pg_stat_statements` in `extensions` when the target profile has already been configured and the test genuinely needs query collection. The [disposable extension testing guide](/blog/test-postgres-extensions-locally/) covers the broader availability, installation, behavior, migration, and cleanup gates.
+Only request `pg_stat_statements` in `extensions` when the target profile has already been configured and the test genuinely needs query collection. The [disposable extension testing guide](/blog/test-postgres-extensions-locally) covers the broader availability, installation, behavior, migration, and cleanup gates.
 
 ## 9. Delete the sandbox and preserve compact evidence
 
@@ -268,7 +268,7 @@ Keep the PR evidence small:
 - role used for workload and inspection;
 - sandbox deletion result.
 
-Do not include admin URLs, sandbox passwords, or full connection strings. The [bounded SQL guide](/blog/postgres-run-sql-bounded-results/) shows how to keep agent-generated database evidence compact and secret-free.
+Do not include admin URLs, sandbox passwords, or full connection strings. The [bounded SQL guide](/blog/postgres-run-sql-bounded-results) shows how to keep agent-generated database evidence compact and secret-free.
 
 ## pg_stat_statements troubleshooting matrix
 

@@ -52,7 +52,7 @@ PostgreSQL's current [trigger behavior documentation](https://www.postgresql.org
 
 The [PostgreSQL `CREATE TRIGGER` reference](https://www.postgresql.org/docs/18/sql-createtrigger.html) makes an easy-to-miss distinction: a row trigger runs once per affected row, while a statement trigger runs once even when the statement affects zero rows. Do not reuse one firing matrix for both shapes.
 
-Deferred constraint triggers need an additional timing proof. The [deferrable constraint testing guide](/blog/test-postgres-deferrable-constraints/) separates immediate statement failure, a forced `SET CONSTRAINTS ... IMMEDIATE` checkpoint, and commit-time failure so the test shows exactly when PostgreSQL validates the pending state.
+Deferred constraint triggers need an additional timing proof. The [deferrable constraint testing guide](/blog/test-postgres-deferrable-constraints) separates immediate statement failure, a forced `SET CONSTRAINTS ... IMMEDIATE` checkpoint, and commit-time failure so the test shows exactly when PostgreSQL validates the pending state.
 
 ### Trigger declarations and trigger behavior are separate evidence
 
@@ -60,9 +60,9 @@ Catalog inspection proves what PostgreSQL installed. It does not prove what the 
 
 You need both layers. The declaration check should identify the trigger by schema, table, and name. The behavior check should use fixed keys, an explicit firing matrix, exact counts, and a control row that should never change.
 
-There is also a PGSandbox-specific boundary: current `describe_schema`, schema digests, and schema snapshots cover tables, columns, constraints, indexes, and extensions, but not user-authored triggers. Use the [schema snapshot workflow](/blog/postgres-schema-snapshots-agent-migration-reviews/) for the surrounding schema, then query `pg_trigger` for trigger-specific proof. Do not treat a clean snapshot diff as evidence that a trigger is equivalent.
+There is also a PGSandbox-specific boundary: current `describe_schema`, schema digests, and schema snapshots cover tables, columns, constraints, indexes, and extensions, but not user-authored triggers. Use the [schema snapshot workflow](/blog/postgres-schema-snapshots-agent-migration-reviews) for the surrounding schema, then query `pg_trigger` for trigger-specific proof. Do not treat a clean snapshot diff as evidence that a trigger is equivalent.
 
-When a trigger changes a base column used by a generated expression, add the [generated-column boundary proof](/blog/test-postgresql-generated-columns/). It verifies that `BEFORE` changes feed stored generation, `AFTER` triggers observe the final stored value, and virtual columns are not read from trigger rows.
+When a trigger changes a base column used by a generated expression, add the [generated-column boundary proof](/blog/test-postgresql-generated-columns). It verifies that `BEFORE` changes feed stored generation, `AFTER` triggers observe the final stored value, and virtual columns are not read from trigger rows.
 
 ## The Trigger Proof Contract
 
@@ -78,11 +78,11 @@ A reviewable PostgreSQL trigger test should answer five questions:
 
 Do not stop at the command tag. A result such as `INSERT 0 1` proves that the client statement completed. It does not show that an audit trigger wrote the expected row, that a denormalization trigger changed the right record, or that an unrelated row survived.
 
-The same rule applies to agent-generated proof. Use bounded query results, but always add `ORDER BY` and exact expectations. The [bounded `run_sql` guide](/blog/postgres-run-sql-bounded-results/) explains why a row limit controls output size without making an unordered query deterministic.
+The same rule applies to agent-generated proof. Use bounded query results, but always add `ORDER BY` and exact expectations. The [bounded `run_sql` guide](/blog/postgres-run-sql-bounded-results) explains why a row limit controls output size without making an unordered query deterministic.
 
 ## Inspect the installed trigger definition
 
-Run the repository's real migration before the assertions. Recreating a look-alike trigger in test setup proves the example DDL, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr/) shows how to apply the actual upgrade path inside a task database.
+Run the repository's real migration before the assertions. Recreating a look-alike trigger in test setup proves the example DDL, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr) shows how to apply the actual upgrade path inside a task database.
 
 Then inspect the user-authored trigger by exact identity:
 
@@ -363,15 +363,15 @@ pgsandbox with-database \
   -- uv run --with 'psycopg[binary]' python tests/postgres_trigger_proof.py
 ```
 
-The CLI-only `pgsandbox with-database` command creates the task database and scoped login role, injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and libpq connection variables into the child process, preserves bounded credential-redacted output, and applies the requested cleanup policy. The [disposable integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) documents the complete session result and cleanup contract.
+The CLI-only `pgsandbox with-database` command creates the task database and scoped login role, injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and libpq connection variables into the child process, preserves bounded credential-redacted output, and applies the requested cleanup policy. The [disposable integration-test guide](/blog/run-integration-tests-disposable-postgres-database) documents the complete session result and cleanup contract.
 
-If the trigger calls `pg_notify()`, add the separate [PostgreSQL LISTEN/NOTIFY workflow proof](/blog/test-postgresql-listen-notify-workflows/). It establishes the listener before the write, then verifies commit delivery, rollback silence, payload identity, and duplicate-folding behavior with a second physical connection.
+If the trigger calls `pg_notify()`, add the separate [PostgreSQL LISTEN/NOTIFY workflow proof](/blog/test-postgresql-listen-notify-workflows). It establishes the listener before the write, then verifies commit delivery, rollback silence, payload identity, and duplicate-folding behavior with a second physical connection.
 
 PGSandbox uses an existing local or private PostgreSQL server. It does not install a new server for each test. Pin `--postgres-version` when the trigger must work across managed local majors, or use `--profile` when it depends on profile-specific extensions, settings, or network placement.
 
-The sandbox role owns its task database but does not receive the lifecycle admin connection. That separation follows the [PGSandbox architecture](/docs/architecture/). A trigger proof should run with the same level of database authority the application or migration receives whenever possible.
+The sandbox role owns its task database but does not receive the lifecycle admin connection. That separation follows the [PGSandbox architecture](/docs/getting-started). A trigger proof should run with the same level of database authority the application or migration receives whenever possible.
 
-For an MCP-led workflow, use the public [database lifecycle tools](/docs/mcp-tools/):
+For an MCP-led workflow, use the public [database lifecycle tools](/docs/mcp):
 
 1. Call `create_database` with a short name hint, owner, labels, TTL, and pinned profile or PostgreSQL version.
 2. Run the repository's migration and test command with `run_repo_command`.

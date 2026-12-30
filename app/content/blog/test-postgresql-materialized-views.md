@@ -83,7 +83,7 @@ This is the article's information-gain point: treat **staleness as a state to pr
 
 ## 1. Inspect the installed materialized view
 
-Apply the repository's real migration first. Recreating similar DDL inside the test proves the example, not the migration under review. The [database migration testing guide](/blog/database-migration-testing-agent-pr/) covers that command-and-evidence boundary.
+Apply the repository's real migration first. Recreating similar DDL inside the test proves the example, not the migration under review. The [database migration testing guide](/blog/database-migration-testing-agent-pr) covers that command-and-evidence boundary.
 
 PostgreSQL exposes materialized-view metadata through [`pg_matviews`](https://www.postgresql.org/docs/current/view-pg-matviews.html):
 
@@ -115,7 +115,7 @@ ORDER BY indexname;
 
 For concurrent refresh, assert the exact qualifying unique key. A partial unique index such as `WHERE total_cents > 0` does not satisfy PostgreSQL's requirement because it does not include all rows. An expression index such as `UNIQUE (lower(account_code))` does not satisfy it either.
 
-A [schema snapshot](/blog/postgres-schema-snapshots-agent-migration-reviews/) can show that the materialized view and index appeared. Keep the behavioral refresh proof as a separate artifact because a schema diff cannot show whether stored rows become stale and fresh at the intended times.
+A [schema snapshot](/blog/postgres-schema-snapshots-agent-migration-reviews) can show that the materialized view and index appeared. Keep the behavioral refresh proof as a separate artifact because a schema diff cannot show whether stored rows become stale and fresh at the intended times.
 
 ## 2. Run a deterministic materialized-view test
 
@@ -270,7 +270,7 @@ The definition check deliberately tolerates PostgreSQL adding a table qualifier 
 
 Keep the correctness fixture small enough to understand. If the materialized view exists to improve a large aggregation, run performance measurements in a separate lane with representative distributions and stable runner conditions. A fast refresh on five rows says nothing about production cost.
 
-The same separation applies to indexes. The unique index in the harness proves concurrent-refresh eligibility and key uniqueness. It does not prove every read query will use that index. Use the [Postgres EXPLAIN review workflow](/blog/postgres-explain-plan-agent-sql/) for query-plan evidence.
+The same separation applies to indexes. The unique index in the harness proves concurrent-refresh eligibility and key uniqueness. It does not prove every read query will use that index. Use the [Postgres EXPLAIN review workflow](/blog/postgres-explain-plan-agent-sql) for query-plan evidence.
 
 ## 3. Test concurrent refresh without false confidence
 
@@ -334,7 +334,7 @@ Use `set_eq()` when order is irrelevant and duplicates are not meaningful, or `b
 
 ## 4. Run the proof in a disposable database
 
-Use the [PGSandbox MCP tool contract](/docs/mcp-tools/) to keep lifecycle authority separate from task SQL:
+Use the [PGSandbox MCP tool contract](/docs/mcp) to keep lifecycle authority separate from task SQL:
 
 1. Call `create_database` with a clear owner, label, and TTL.
 2. Use `run_repo_command` for the migration and harness so PGSandbox injects `DATABASE_URL` and `PGSANDBOX_DATABASE_URL` without returning credentials in the tool result.
@@ -343,7 +343,7 @@ Use the [PGSandbox MCP tool contract](/docs/mcp-tools/) to keep lifecycle author
 5. Keep output bounded and redact connection strings.
 6. Call `delete_database` with the safe database ID and retain only the credential-free result.
 
-The [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) shows how to wrap provisioning, command execution, timeout handling, and cleanup around a repository test command. PGSandbox creates a database and scoped role on its managed local runtime or an explicit external Postgres profile. Setup can install missing PostgreSQL binaries through a supported package manager when available; this is local developer infrastructure, not a hosted database service.
+The [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database) shows how to wrap provisioning, command execution, timeout handling, and cleanup around a repository test command. PGSandbox creates a database and scoped role on its managed local runtime or an explicit external Postgres profile. Setup can install missing PostgreSQL binaries through a supported package manager when available; this is local developer infrastructure, not a hosted database service.
 
 The CLI provides the same one-shot lifecycle for a local repository:
 
@@ -357,7 +357,7 @@ pgsandbox with-database \
   -- uv run --with psycopg python tests/test_materialized_views.py
 ```
 
-Start with the [PGSandbox install guide](/docs/install/), save the harness under the repository's test directory, and run that command against a configured local PostgreSQL 18 profile. The process receives the sandbox URL; the terminal summary can remain credential-free.
+Start with the [PGSandbox install guide](/docs/getting-started), save the harness under the repository's test directory, and run that command against a configured local PostgreSQL 18 profile. The process receives the sandbox URL; the terminal summary can remain credential-free.
 
 If the application refreshes through a job runner, test both layers. The database test proves the SQL contract. A job test should prove that the real job calls the intended refresh mode, reports failure, and does not silently mark stale data as current.
 

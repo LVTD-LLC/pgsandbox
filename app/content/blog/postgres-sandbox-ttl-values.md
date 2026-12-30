@@ -58,7 +58,7 @@ Keep the sandbox for review only when the reviewer must query it, inspect an unu
 - 120-240 minutes for an expected same-day review.
 - Longer only when a named operator owns the hold and the profile permits it.
 
-Add `retention=review-until-ttl` and a task label when you retain a sandbox. The [owner and label policy](/blog/owner-label-policy-shared-pgsandbox-profiles/) explains how stable owner, repo, task, and workflow metadata keep cleanup narrow on shared machines.
+Add `retention=review-until-ttl` and a task label when you retain a sandbox. The [owner and label policy](/blog/owner-label-policy-shared-pgsandbox-profiles) explains how stable owner, repo, task, and workflow metadata keep cleanup narrow on shared machines.
 
 A TTL is a poor substitute for a review artifact. If nobody knows why the sandbox remains, a longer timeout only delays the ambiguity.
 
@@ -68,7 +68,7 @@ The recovery margin covers a bounded retry after a predictable failure: a migrat
 
 A practical rule is to add 25-50% of the expected runtime, capped at one normal retry. A 30-minute migration workflow might use 45 minutes. A 60-minute repository validation might use 90 minutes. If the workflow repeatedly consumes the margin, fix the workflow or raise its explicit TTL based on observed data.
 
-PGSandbox resolves the requested `ttlMinutes`, rejects zero and negative values, rejects values above the profile's `maxTtlMinutes`, and calculates `expiresAt` from the resolved duration. Omitting `ttlMinutes` uses the profile default. The behavior is documented in the [MCP tool contract](/docs/mcp-tools/) and enforced in the repository's lifecycle implementation ([source](https://github.com/LVTD-LLC/pgsandbox/blob/main/rust-src/postgres.rs)).
+PGSandbox resolves the requested `ttlMinutes`, rejects zero and negative values, rejects values above the profile's `maxTtlMinutes`, and calculates `expiresAt` from the resolved duration. Omitting `ttlMinutes` uses the profile default. The behavior is documented in the [MCP tool contract](/docs/mcp) and enforced in the repository's lifecycle implementation ([source](https://github.com/LVTD-LLC/pgsandbox/blob/main/rust-src/postgres.rs)).
 
 ## Step 4: set the TTL explicitly for exceptional workflows
 
@@ -91,7 +91,7 @@ Use the profile default for the common case. Pass `ttlMinutes` when the workflow
 }
 ```
 
-The same approach applies to `clone_database`, `validate_schema_change`, and `create_sandbox_from_template`, which accept TTL input when they create a fresh sandbox. Follow the existing [agent workflow examples](/docs/agent-workflows/) and keep the value tied to the operation that owns the database.
+The same approach applies to `clone_database`, `validate_schema_change`, and `create_sandbox_from_template`, which accept TTL input when they create a fresh sandbox. Follow the existing [agent workflow examples](/docs/mcp) and keep the value tied to the operation that owns the database.
 
 Do not encode retention policy only in `nameHint`. PGSandbox stores `expiresAt`, owner, purpose, and labels as lifecycle metadata. Structured fields can be listed, filtered, and used for cleanup; a clever database name cannot carry the same contract.
 
@@ -107,7 +107,7 @@ Use this closeout sequence:
 4. Preview expired candidates with `cleanup_expired` and `dryRun`.
 5. Run the same owner/label-scoped cleanup after the preview matches expectations.
 
-The [cleanup_expired guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/) covers that recovery path in detail. PGSandbox cleanup selects tracked resources whose `expiresAt` has passed; expiry marks eligibility for cleanup, while deletion removes the database and role.
+The [cleanup_expired guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources) covers that recovery path in detail. PGSandbox cleanup selects tracked resources whose `expiresAt` has passed; expiry marks eligibility for cleanup, while deletion removes the database and role.
 
 That distinction matters because PostgreSQL database removal is destructive and authority-sensitive. PostgreSQL documents that database removal requires the owner or a superuser, cannot run while connected to the target, and may fail when connections remain unless `FORCE` can terminate them ([PostgreSQL `dropdb`](https://www.postgresql.org/docs/current/app-dropdb.html), [PostgreSQL `DROP DATABASE`](https://www.postgresql.org/docs/16/sql-dropdatabase.html)). Metadata-backed cleanup gives the operator a narrower selection surface than guessing from database names.
 
@@ -135,7 +135,7 @@ Choose the two values separately:
 - **Default:** the 75th or 90th percentile of routine task runtime plus a small recovery margin.
 - **Maximum:** the longest approved debugging or review hold, not an effectively permanent setting.
 
-Pair retention with a per-owner quota on shared profiles. A short TTL limits age; a quota limits how many active sandboxes one owner can accumulate before those deadlines arrive. These controls solve different problems. The [Postgres sandbox quota guide](/blog/postgres-sandbox-quotas-coding-agents/) explains the exact owner/profile accounting boundary and a safe quota-error recovery flow.
+Pair retention with a per-owner quota on shared profiles. A short TTL limits age; a quota limits how many active sandboxes one owner can accumulate before those deadlines arrive. These controls solve different problems. The [Postgres sandbox quota guide](/blog/postgres-sandbox-quotas-coding-agents) explains the exact owner/profile accounting boundary and a safe quota-error recovery flow.
 
 Revisit the policy after a week or a representative batch of tasks. Count sandboxes deleted on success, cleaned after expiry, and still active near their deadline. If routine tasks often expire while active, the budget is too short or sandbox creation happens too early. If most sandboxes wait for TTL despite successful tasks, the closeout workflow is missing explicit deletion.
 
@@ -197,9 +197,9 @@ Keep it only when the reviewer needs the live database. Start with 120-240 minut
 
 ## Related pages
 
-- [PGSandbox MCP tool contract](/docs/mcp-tools/)
-- [PGSandbox architecture](/docs/architecture/)
-- [Database migration testing before agent PRs](/blog/database-migration-testing-agent-pr/)
-- [Owner and label policy for shared PGSandbox profiles](/blog/owner-label-policy-shared-pgsandbox-profiles/)
-- [Postgres sandbox quotas for coding agents](/blog/postgres-sandbox-quotas-coding-agents/)
-- [How to use cleanup_expired for stale resources](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/)
+- [PGSandbox MCP tool contract](/docs/mcp)
+- [PGSandbox architecture](/docs/getting-started)
+- [Database migration testing before agent PRs](/blog/database-migration-testing-agent-pr)
+- [Owner and label policy for shared PGSandbox profiles](/blog/owner-label-policy-shared-pgsandbox-profiles)
+- [Postgres sandbox quotas for coding agents](/blog/postgres-sandbox-quotas-coding-agents)
+- [How to use cleanup_expired for stale resources](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources)

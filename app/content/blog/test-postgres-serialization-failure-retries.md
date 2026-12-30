@@ -39,13 +39,13 @@ Repeatable Read and Serializable can reach `40001` through different conflict sh
 | Repeatable Read | A transaction tries to update a row changed after its snapshot began | The transaction-level snapshot cannot be reconciled with the concurrent row change |
 | Serializable | Concurrent reads and writes form dependencies inconsistent with every serial execution | Committed transactions must match some one-at-a-time order |
 
-The [transaction isolation testing guide](/blog/test-postgres-transaction-isolation-levels/) runs controlled schedules across Read Committed, Repeatable Read, and Serializable. Use it when the question is which level permits an outcome; use this retry guide when the question is whether application replay is complete and correct.
+The [transaction isolation testing guide](/blog/test-postgres-transaction-isolation-levels) runs controlled schedules across Read Committed, Repeatable Read, and Serializable. Use it when the question is which level permits an outcome; use this retry guide when the question is whether application replay is complete and correct.
 
 PostgreSQL's [transaction-isolation documentation](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-SERIALIZABLE) describes Serializable as Repeatable Read plus monitoring for dangerous read/write dependency combinations. That monitoring does not add blocking beyond Repeatable Read. When PostgreSQL detects an unsafe combination, it aborts a transaction instead.
 
 This matters in a test because the failure can arrive at a statement such as `UPDATE` or at `COMMIT`. Put the exception boundary around the entire transaction context. Do not assume the line that raises the driver exception is the only work that must be repeated.
 
-A savepoint solves a narrower problem. The [Postgres savepoint testing guide](/blog/test-postgres-savepoints-partial-rollbacks/) shows how to preserve earlier work after a local statement error, prove `25P02`, and continue the same outer transaction. Do not apply that partial-recovery pattern to `40001`; serialization failure invalidates the complete transaction and its decision-making snapshot.
+A savepoint solves a narrower problem. The [Postgres savepoint testing guide](/blog/test-postgres-savepoints-partial-rollbacks) shows how to preserve earlier work after a local statement error, prove `25P02`, and continue the same outer transaction. Do not apply that partial-recovery pattern to `40001`; serialization failure invalidates the complete transaction and its decision-making snapshot.
 
 ### Do not merge `40001` with every retryable-looking error
 
@@ -59,7 +59,7 @@ Preserve the database condition:
 | `57014` | `query_canceled` | A timeout or cancellation path, not proof of serialization |
 | `23505` | `unique_violation` | Usually a business or concurrency decision, not an unconditional retry |
 
-The official serialization guidance says some deadlock, unique-key, and exclusion-constraint failures may also merit replay, but the last two need case-specific analysis. A blanket "retry every database error" loop can repeat permanent failures and hide a broken invariant. The [Postgres MCP error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents/) applies the same classification rule to agent tool responses.
+The official serialization guidance says some deadlock, unique-key, and exclusion-constraint failures may also merit replay, but the last two need case-specific analysis. A blanket "retry every database error" loop can repeat permanent failures and hide a broken invariant. The [Postgres MCP error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents) applies the same classification rule to agent tool responses.
 
 ## The Serialization Retry Proof Contract
 
@@ -295,7 +295,7 @@ Do not make five timing-policy cases depend on a live concurrency race. Use the 
 
 ## 3. Run the proof in a disposable Postgres database
 
-[Install PGSandbox](/docs/install/) first, then verify the same PostgreSQL major used by the harness:
+[Install PGSandbox](/docs/getting-started) first, then verify the same PostgreSQL major used by the harness:
 
 ```bash
 pgsandbox --version
@@ -321,9 +321,9 @@ pgsandbox with-database \
 
 `pgsandbox with-database` creates a restricted-role database, then injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and standard libpq variables into the child. The current [agent test-session documentation](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/36703a124c3761f863a8342f1e2a52bd914820b3/docs/agent-testing.md) defines the command's child status, bounded output, timeout, and cleanup result.
 
-The child owns both connections, which is necessary for the barrier and open transactions. Separate PGSandbox `run_sql` calls are bounded request/response operations and do not preserve two transaction sessions across calls. The [deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts/) uses the same one-child-process boundary for a different concurrency condition.
+The child owns both connections, which is necessary for the barrier and open transactions. Separate PGSandbox `run_sql` calls are bounded request/response operations and do not preserve two transaction sessions across calls. The [deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts) uses the same one-child-process boundary for a different concurrency condition.
 
-Use `--cleanup always` for CI and unattended coding-agent work. Use `--cleanup on-success` only during active debugging when a retained failure will actually be inspected and then explicitly deleted. Expiry only makes the sandbox eligible for `cleanup_expired`; it does not delete it. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) explains how to size that recovery window.
+Use `--cleanup always` for CI and unattended coding-agent work. Use `--cleanup on-success` only during active debugging when a retained failure will actually be inspected and then explicitly deleted. Expiry only makes the sandbox eligible for `cleanup_expired`; it does not delete it. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values) explains how to size that recovery window.
 
 Do not print the injected URL, `PGPASSWORD`, derived DSNs, or driver exception strings that may contain connection details. The harness emits a fixed JSON proof with counts and SQLSTATE only. PGSandbox's structured result carries safe lifecycle evidence.
 
@@ -357,7 +357,7 @@ pgsandbox delete-database --database-id <safe-database-id>
 
 Replace the placeholder with the returned sandbox ID and use the same profile selection as the original session. Inspect the deletion result rather than assuming that running the command removed the database. If deletion fails, preserve its stable error code and resolve that failure before calling cleanup complete. Do not bypass the metadata-owned lifecycle with a broad database-drop script.
 
-TTL records when the retained database becomes eligible for expired cleanup; it is not a deletion timer. After expiry, explicitly call `cleanup_expired` or use an existing user-owned scheduler, scope it to the intended profile and resources, and inspect its result. The [cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup/) explains manual deletion versus expired cleanup. This follows the [versioned session troubleshooting contract](https://github.com/LVTD-LLC/pgsandbox/blob/7c7e76a4889c238441fda0a247c6f250445176a6/docs/agent-testing.md#troubleshooting).
+TTL records when the retained database becomes eligible for expired cleanup; it is not a deletion timer. After expiry, explicitly call `cleanup_expired` or use an existing user-owned scheduler, scope it to the intended profile and resources, and inspect its result. The [cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup) explains manual deletion versus expired cleanup. This follows the [versioned session troubleshooting contract](https://github.com/LVTD-LLC/pgsandbox/blob/7c7e76a4889c238441fda0a247c6f250445176a6/docs/agent-testing.md#troubleshooting).
 
 ## 4. Assert the conflict, replay, and final state
 
@@ -413,7 +413,7 @@ Then inspect the workload:
 
 PostgreSQL's Serializable documentation discusses keeping transactions short, controlling active connections, and using appropriate indexes to reduce serialization failures. Lowering isolation can remove `40001` while reintroducing the anomaly Serializable was selected to prevent. Treat that as a correctness decision, not a retry tweak.
 
-If the test produces `40P01`, `55P03`, or `57014` instead, stop calling it a serialization retry proof. Use the [two-connection concurrency guide](/blog/test-postgres-deadlocks-lock-timeouts/) for `40P01` and `55P03`, or the [statement-timeout and cancellation proof](/blog/test-postgres-statement-timeouts-query-cancellation/) for `57014`.
+If the test produces `40P01`, `55P03`, or `57014` instead, stop calling it a serialization retry proof. Use the [two-connection concurrency guide](/blog/test-postgres-deadlocks-lock-timeouts) for `40P01` and `55P03`, or the [statement-timeout and cancellation proof](/blog/test-postgres-statement-timeouts-query-cancellation) for `57014`.
 
 ### When not to use this retry pattern
 
@@ -443,7 +443,7 @@ PostgreSQL does not promise worker A or worker B as the victim. Assert one initi
 
 ### Running against shared development data
 
-The test deliberately creates overlapping transactions and aborts one. Run it in a task-scoped [database sandbox](/blog/what-is-database-sandbox/) with a scoped role, TTL, and cleanup.
+The test deliberately creates overlapping transactions and aborts one. Run it in a task-scoped [database sandbox](/blog/what-is-database-sandbox) with a scoped role, TTL, and cleanup.
 
 ### Printing the database URL
 
@@ -468,7 +468,7 @@ Postgres serialization retry proof
 
 This proof is useful in review because it states the overlapping decision, transaction boundary, database condition, logical result, and cleanup without including credentials or unbounded logs.
 
-Install PGSandbox from the [setup guide](/docs/install/), then run the proof through the [one-shot database test workflow](/blog/run-integration-tests-disposable-postgres-database/) with your repository's actual transaction callback.
+Install PGSandbox from the [setup guide](/docs/getting-started), then run the proof through the [one-shot database test workflow](/blog/run-integration-tests-disposable-postgres-database) with your repository's actual transaction callback.
 
 ## Frequently asked questions
 

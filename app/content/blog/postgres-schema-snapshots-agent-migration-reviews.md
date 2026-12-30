@@ -151,7 +151,7 @@ A schema-only dump is a structural record. These things are outside it, mostly b
 
 In our test, `--no-privileges` hid a `GRANT SELECT ON users TO PUBLIC` completely: the dumps with and without the grant were identical. Without the flag, the `GRANT` line appeared.
 
-For behaviour, the guides on [testing triggers](/blog/test-postgresql-triggers/), [row-level security](/blog/test-postgres-row-level-security/) and [materialized views](/blog/test-postgresql-materialized-views/) go further than a diff can.
+For behaviour, the guides on [testing triggers](/blog/test-postgresql-triggers), [row-level security](/blog/test-postgres-row-level-security) and [materialized views](/blog/test-postgresql-materialized-views) go further than a diff can.
 
 ## Invalid indexes and why seed data matters
 
@@ -209,7 +209,7 @@ The PGSandbox [MCP server](/docs/mcp) lets an agent start a database, run SQL an
 
 ## Where this fits
 
-A schema diff isn't a migration test, a linter, or a rollout plan. The [migration testing workflow](/blog/database-migration-testing-agent-pr/) covers running the migration against representative data. Lint tools such as `atlas migrate lint` look for destructive changes, locks and table rewrites before anything runs ([Atlas docs](https://atlasgo.io/versioned/lint)). The schema diff sits between them as review evidence: a short, readable record of what the migration did to the structure of a copy of `main`.
+A schema diff isn't a migration test, a linter, or a rollout plan. The [migration testing workflow](/blog/database-migration-testing-agent-pr) covers running the migration against representative data. Lint tools such as `atlas migrate lint` look for destructive changes, locks and table rewrites before anything runs ([Atlas docs](https://atlasgo.io/versioned/lint)). The schema diff sits between them as review evidence: a short, readable record of what the migration did to the structure of a copy of `main`.
 
 ## FAQ
 

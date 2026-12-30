@@ -41,9 +41,9 @@ The constraint that matters for test design is the connection model. The [PGlite
 
 In practice, that rules PGlite out for any test whose point is two sessions doing work at the same time:
 
-- [Advisory lock tests](/blog/test-postgres-advisory-locks/) need one connection holding a lock while a second connection is denied.
-- [Transaction isolation tests](/blog/test-postgres-transaction-isolation-levels/) need two independent top-level transactions.
-- [Deadlock and lock-timeout tests](/blog/test-postgres-deadlocks-lock-timeouts/) need two sessions waiting on each other.
+- [Advisory lock tests](/blog/test-postgres-advisory-locks) need one connection holding a lock while a second connection is denied.
+- [Transaction isolation tests](/blog/test-postgres-transaction-isolation-levels) need two independent top-level transactions.
+- [Deadlock and lock-timeout tests](/blog/test-postgres-deadlocks-lock-timeouts) need two sessions waiting on each other.
 - Connection-pool behavior, `LISTEN`/`NOTIFY` across clients, and per-role permission checks all assume a normal server.
 
 If your tests never do those things, PGlite is hard to beat for speed and simplicity in a JavaScript codebase.
@@ -84,13 +84,13 @@ pgsandbox with-database \
   -- python -m pytest tests/integration
 ```
 
-The child command receives `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and the libpq variables. It keeps the command's exit code, and a timeout exits `124`. The full session contract is in the [integration test walkthrough](/blog/run-integration-tests-disposable-postgres-database/).
+The child command receives `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and the libpq variables. It keeps the command's exit code, and a timeout exits `124`. The full session contract is in the [integration test walkthrough](/blog/run-integration-tests-disposable-postgres-database).
 
 What a sandbox adds over an embedded library:
 
 - **A scoped role, not a superuser.** User SQL runs with the sandbox role's credentials, so permission mistakes surface in the test instead of production.
 - **The same database across several commands.** Migrate, seed, run tests, then inspect the schema, all against one database id.
-- **A cleanup record.** Deletion is metadata-backed, and a TTL marks interrupted sessions as eligible for [expired cleanup](/blog/cleanup-expired-vs-manual-postgres-cleanup/).
+- **A cleanup record.** Deletion is metadata-backed, and a TTL marks interrupted sessions as eligible for [expired cleanup](/blog/cleanup-expired-vs-manual-postgres-cleanup).
 - **Agent tools over MCP.** A coding agent can create, query with bounded results, diff schemas, and delete a sandbox without receiving admin credentials.
 
 ## Where the other tools win
@@ -108,7 +108,7 @@ Use this checklist:
 - **Your tests are JavaScript, single-connection, and speed matters most:** PGlite.
 - **Your tests need locks, concurrent transactions, pools, or roles, and one language's test framework owns them:** an embedded-postgres library for that language.
 - **A coding agent needs a writable database for one task, or CI runs several commands against one database:** a disposable sandbox such as PGSandbox.
-- **You already run Testcontainers and like it:** keep it. The [Testcontainers comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes/) covers when a container per suite is the better boundary.
+- **You already run Testcontainers and like it:** keep it. The [Testcontainers comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes) covers when a container per suite is the better boundary.
 
 You can combine them. Plenty of teams run PGlite for fast unit tests and a real server for the integration suite. The rule of thumb is that the test proving concurrent behavior must run against a real server.
 
@@ -132,4 +132,4 @@ An agent can run tests that use PGlite like any other test. PGlite does not give
 
 ### What is a database sandbox?
 
-A database sandbox is an isolated, disposable database for one piece of work. The [database sandbox primer](/blog/what-is-database-sandbox/) explains the idea, and the [install guide](/docs/install/) gets PGSandbox running locally.
+A database sandbox is an isolated, disposable database for one piece of work. The [database sandbox primer](/blog/what-is-database-sandbox) explains the idea, and the [install guide](/docs/getting-started) gets PGSandbox running locally.
