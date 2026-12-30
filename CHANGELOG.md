@@ -3,7 +3,7 @@
 ## 2026-12-30
 
 - Keep words whole in blog, docs and legal tables on phones; a table that is too wide scrolls inside its own box.
-- Say on the privacy page which short-lived cookies we set besides the session cookie: for an invitation, email confirmation, a sign-in code and connecting an app.
+- Name every cookie on the privacy page: short-lived ones for an invitation, email confirmation, a sign-in code and connecting an app, and the one-year PostHog analytics cookie.
 
 ## 2026-12-29
 

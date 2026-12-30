@@ -185,12 +185,15 @@ pub fn privacy(turnstile: bool, alerts: bool) -> Markup {
             h2 { "Cookies and local storage" }
             p {
                 @if cfg!(feature = "auth") {
-                    "We use essential cookies only. One keeps you signed in. Others last up to a day and carry you through a step you started: "
+                    "One essential cookie keeps you signed in. Others last up to a day and carry you through a step you started: "
                     "opening an invitation, confirming your email, entering a sign-in code"
                     @if cfg!(feature = "social-login") { ", signing in with " (providers()) }
                     @if cfg!(feature = "mcp") { ", connecting an app" }
                     ". "
-                } @else { "We set no cookies of our own. " }
+                } @else { "We set no essential cookies. " }
+                @if cfg!(feature = "posthog-web") {
+                    "Our analytics tool, PostHog, sets a cookie that lasts up to a year. It holds a random identifier, which we link to your account if you sign in. "
+                }
                 "Your light or dark theme choice is saved in your browser's local storage."
                 @if cfg!(feature = "posthog") || cfg!(feature = "sentry-replay") {
                     " Analytics and monitoring store an anonymous identifier in your browser."
