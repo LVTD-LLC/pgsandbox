@@ -1,12 +1,14 @@
 +++
-title = "What Is a Database Sandbox? Five Patterns for Postgres Testing"
+title = "Ephemeral Databases and Database Sandboxes in Postgres"
 slug = "what-is-database-sandbox"
-description = "A database sandbox is an isolated, disposable database where tests, migrations, and generated SQL can run without touching shared state. Here are the common patterns and their tradeoffs."
+description = "What an ephemeral database is, five ways to get one in Postgres, two short scripts that create and delete one, and what a dropped database leaves behind."
 author = "PGSandbox Team"
 date = "2026-07-01"
 draft = false
 +++
 A database sandbox is an isolated database where you can run tests, migrations, seed scripts, bug reproductions, or generated SQL without changing production or anyone else's development state. When the work is done, the sandbox is thrown away or reset. It only earns the name if a mistake made inside it stays inside it.
+
+An ephemeral database is the same idea named for its lifetime: a database created for one job, such as a test run or a pull request, and deleted when the job ends. Two scripts further down create one on your own machine.
 
 The word covers several different setups. A rolled-back transaction, a throwaway container, a provider branch, and a copied template can all be called a sandbox. They draw the isolation boundary in different places, and that boundary decides which tests they can prove.
 
@@ -39,15 +41,15 @@ This is where most teams start: one Postgres instance on a laptop or a shared se
 
 Many test frameworks wrap each test in a transaction and roll it back at the end. Ecto's SQL Sandbox is a well-documented example: explicit checkout wraps a connection in a transaction and controls which processes can use it, so concurrent tests do not see each other's writes (https://hexdocs.pm/ecto_sql/Ecto.Adapters.SQL.Sandbox.html).
 
-This is fast and needs no extra infrastructure. The limit is the boundary itself. Code that calls `COMMIT`, uses a second connection, runs a subprocess like `psql`, or depends on transaction isolation and locking behaviour cannot be tested honestly inside one rolled-back transaction. Our posts on [savepoints and partial rollbacks](/blog/test-postgres-savepoints-partial-rollbacks/) and [transaction isolation levels](/blog/test-postgres-transaction-isolation-levels/) show the kinds of tests that need real commits. For tests that do commit, we [timed four ways to reset the database](/blog/reset-postgres-database-between-tests).
+This is fast and needs no extra infrastructure. The limit is the boundary itself. Code that calls `COMMIT`, uses a second connection, runs a subprocess like `psql`, or depends on transaction isolation and locking behaviour cannot be tested honestly inside one rolled-back transaction. Our posts on [savepoints and partial rollbacks](/blog/test-postgres-savepoints-partial-rollbacks) and [transaction isolation levels](/blog/test-postgres-transaction-isolation-levels) show the kinds of tests that need real commits. For tests that do commit, we [timed four ways to reset the database](/blog/reset-postgres-database-between-tests).
 
 ### Testcontainers and Docker
 
 Testcontainers starts real dependencies in throwaway containers from test code. Its docs describe on-demand isolated infrastructure where each pipeline runs with its own set of services, avoiding test data pollution (https://testcontainers.com/getting-started/).
 
-The boundary is a whole Postgres server, so commits, multiple connections, and server settings all behave normally. The costs are a container runtime on every machine and CI runner, and the work of loading schema and fixtures into each fresh container. The [Testcontainers vs disposable Postgres sandboxes comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes/) goes into when that tradeoff is worth it.
+The boundary is a whole Postgres server, so commits, multiple connections, and server settings all behave normally. The costs are a container runtime on every machine and CI runner, and the work of loading schema and fixtures into each fresh container. The [Testcontainers vs disposable Postgres sandboxes comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes) goes into when that tradeoff is worth it.
 
-If Docker is not available, in-process options exist too. PGlite runs a WASM build of Postgres inside a JavaScript process, and embedded-postgres libraries start a real server from test code. The [embedded Postgres vs PGlite comparison](/blog/embedded-postgres-vs-pglite-for-tests/) covers what each can prove.
+If Docker is not available, in-process options exist too. PGlite runs a WASM build of Postgres inside a JavaScript process, and embedded-postgres libraries start a real server from test code. The [embedded Postgres vs PGlite comparison](/blog/embedded-postgres-vs-pglite-for-tests) covers what each can prove.
 
 ### Database branching
 
@@ -59,7 +61,91 @@ The last pattern is to prepare a database once, with migrations and fixtures app
 
 PostgreSQL supports this inside one server. `CREATE DATABASE ... TEMPLATE` copies an existing database, and the docs note that the source database cannot have other sessions connected while it is being copied (https://www.postgresql.org/docs/current/manage-ag-templatedbs.html). Creating a database requires superuser or the `CREATEDB` privilege (https://www.postgresql.org/docs/current/sql-createdatabase.html), so whatever makes the copies needs more authority than the tests themselves.
 
-You can also copy at the cluster level: prepare a whole stopped Postgres data directory and copy that per run. Each run then gets its own server process, its own roles, and its own settings, not just its own database. The [template database vs task sandbox post](/blog/postgres-template-database-vs-task-sandbox/) compares the in-server and per-cluster versions.
+You can also copy at the cluster level: prepare a whole stopped Postgres data directory and copy that per run. Each run then gets its own server process, its own roles, and its own settings, not just its own database. The [template database vs task sandbox post](/blog/postgres-template-database-vs-task-sandbox) compares the in-server and per-cluster versions.
+
+## Make an ephemeral Postgres database
+
+You can do this with the tools PostgreSQL already ships. The choice is between a temporary database on a server you already run and a temporary server. We ran both scripts below on PostgreSQL 17.12 on Linux.
+
+### A temporary database on an existing server
+
+Save this as `ephemeral-db.sh`. It creates a database, runs your command with `DATABASE_URL` set, and drops the database when the command ends, whether it passed or failed.
+
+```bash
+#!/usr/bin/env bash
+# usage: ./ephemeral-db.sh <command that reads DATABASE_URL>
+# PGHOST, PGPORT and PGUSER name a development server, never production.
+set -euo pipefail
+db="tmp_$(date +%s)_$$"
+createdb "$db"
+trap 'dropdb --force "$db"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export DATABASE_URL="postgresql:///$db"
+"$@"
+```
+
+Run it with `./ephemeral-db.sh npm test`. The login needs the `CREATEDB` privilege. In our test, creating and dropping an empty database took about 0.1 seconds, and a command that exited with status 3 still returned 3 after the drop.
+
+### A temporary server
+
+Save this as `ephemeral-server.sh`. It creates a whole PostgreSQL server in a temporary directory, reachable only through a Unix socket in that directory, and deletes the directory at the end.
+
+```bash
+#!/usr/bin/env bash
+# usage: ./ephemeral-server.sh <command that reads DATABASE_URL>
+set -euo pipefail
+PGBIN=${PGBIN:-$(pg_config --bindir)}
+dir=$(mktemp -d)
+cleanup() {
+  "$PGBIN/pg_ctl" -D "$dir/data" -m immediate -w stop >/dev/null 2>&1 || true
+  rm -rf "$dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+"$PGBIN/initdb" -D "$dir/data" -U postgres -A trust --no-sync >/dev/null
+"$PGBIN/pg_ctl" -D "$dir/data" -l "$dir/log" -w start \
+  -o "-k $dir -c listen_addresses='' -c fsync=off" >/dev/null
+export DATABASE_URL="postgresql:///postgres?host=$dir&user=postgres"
+"$@"
+```
+
+If `pg_config` is not installed, set `PGBIN` to the directory that holds `initdb`. PostgreSQL refuses to run as root, so use an ordinary user. Creating, starting and removing a server took about 1.1 seconds on our busy test machine. `fsync=off` skips waiting for the disk, which is safe only because nobody needs this data after a crash.
+
+Some database drivers do not accept a socket directory in the `host` part of a URL. If yours does not, check its documentation for the right form.
+
+### What a dropped database leaves behind
+
+`DROP DATABASE` removes one database. Some things a test creates belong to the whole server, and some block the drop, even with `--force`:
+
+| The test left | Result of `dropdb --force` | What to do |
+| --- | --- | --- |
+| An open connection | Dropped, and the connection is closed. Without `--force` it fails. | Keep `--force` |
+| A role made with `CREATE ROLE` | Dropped, but the role and its settings stay | Drop the role too, or use a temporary server |
+| A prepared transaction | Refused | `ROLLBACK PREPARED` in that database first |
+| A replication slot in use | Refused | Stop the client that reads it |
+| An idle logical replication slot | Dropped, and the slot goes with it | Nothing |
+| A subscription | Refused | Drop the subscription first |
+
+The role is the one most likely to surprise you. A test that runs `CREATE ROLE app_test` passes the first time and fails the second with `role "app_test" already exists`, although each run had a new database. With the temporary server, the same test passed twice, because its roles are deleted with it.
+
+### When the cleanup never runs
+
+Both scripts clean up from a shell `trap`. That covers a failed command. It does not cover `kill -9` or a machine that loses power: when we killed each script that way, the database was still there and the temporary server was still running. A `TERM` signal sent only to the script waits until the command inside finishes, and then cleanup runs.
+
+So an ephemeral database needs a second cleanup that does not depend on the first. The database script puts the creation time in the name, which lets a scheduled job drop anything older than a day. Save this as `sweep.sql` and run it with `psql -X -d postgres -f sweep.sql`:
+
+```sql
+SELECT format('DROP DATABASE %I WITH (FORCE)', datname)
+FROM pg_database
+WHERE datname ~ '^tmp_[0-9]+_[0-9]+$'
+  AND to_timestamp(split_part(datname, '_', 2)::bigint) < now() - interval '1 day'
+\gexec
+```
+
+It drops every database whose name looks like `tmp_1798596343_12` and is over a day old, so check that nothing else on that server uses such names. In our test it dropped the old one and kept a new one and a database called `tmp_keep`.
 
 ## What decides the right pattern
 
@@ -70,7 +156,7 @@ Pick by what the test has to prove, not by what is already installed.
 - **Server-level behaviour** such as roles, extensions, or configuration. You need a separate server per run, not just a separate database.
 - **A long-lived environment people share**, like a preview app. That is a branch or staging database, not a sandbox.
 
-Data matters as much as the boundary. Schema plus a small synthetic fixture proves most things. Copying production data into a sandbox moves the risk rather than removing it. If a task seems to need real rows, start with masked or reduced data, and treat any real-data copy as a production access decision. The [Postgres clone database sandbox guide](/blog/how-to-clone-postgres-database-sandbox/) covers a one-way clone path using `pg_dump` and `pg_restore` when you do need one.
+Data matters as much as the boundary. Schema plus a small synthetic fixture proves most things. Copying production data into a sandbox moves the risk rather than removing it. If a task seems to need real rows, start with masked or reduced data, and treat any real-data copy as a production access decision. The [Postgres clone database sandbox guide](/blog/how-to-clone-postgres-database-sandbox) covers a one-way clone path using `pg_dump` and `pg_restore` when you do need one.
 
 ## Coding agents raise the bar
 
@@ -83,7 +169,7 @@ An agent also makes mistakes faster than a person and is less likely to notice t
 - The database has an expiry, so a stalled run does not leave it behind.
 - Only synthetic data goes in.
 
-A prompt that tells an agent to be careful is useful. It is not a permission boundary. For the generated-SQL case specifically, see [how to create a Postgres test database for agent-generated SQL](/blog/how-to-create-postgres-test-database-agent-sql/), and for reviewing database tooling you give agents, the [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/).
+A prompt that tells an agent to be careful is useful. It is not a permission boundary. For the generated-SQL case specifically, see [how to create a Postgres test database for agent-generated SQL](/blog/how-to-create-postgres-test-database-agent-sql), and for reviewing database tooling you give agents, the [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist).
 
 ## How PGSandbox fits
 
@@ -142,6 +228,10 @@ An agent can also start its own. The hosted [MCP server](/docs/mcp) has tools to
 - Use synthetic data. Neither the runner nor the hosted API is a place for production data or secrets.
 
 ## FAQ
+
+### Is an ephemeral database the same as a temporary table?
+
+No. A temporary table lives inside a normal database and disappears when its session ends. An ephemeral database is a complete database that several sessions can use until something deletes it.
 
 ### Is a database sandbox the same as a test database?
 

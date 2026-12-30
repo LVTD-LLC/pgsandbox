@@ -60,7 +60,7 @@ A stable view answers, "Will this transaction's repeated reads change?" A serial
 
 The distinction is easiest to see with write skew. Imagine two on-call engineers. Each transaction reads that two engineers are available, then marks a different engineer off call. Under Repeatable Read, both decisions can use stable snapshots and both can commit, leaving nobody on call. Under Serializable, PostgreSQL detects the incompatible read/write dependencies and rejects one transaction.
 
-That is why the existing [serialization retry guide](/blog/test-postgres-serialization-failure-retries/) focuses on replay after `40001`, while this guide focuses on proving which level permits or rejects a specific schedule.
+That is why the existing [serialization retry guide](/blog/test-postgres-serialization-failure-retries) focuses on replay after `40001`, while this guide focuses on proving which level permits or rejects a specific schedule.
 
 ## The Isolation Proof Matrix
 
@@ -76,7 +76,7 @@ A reviewable isolation test should answer five questions:
 
 The matrix prevents a common false positive: setting an isolation constant and asserting that the function returned. The proof must expose a behavior that would change under another level.
 
-PGSandbox owns the database lifecycle, not the concurrent schedule. The child test process owns both connections, barriers, transaction boundaries, and the business invariant. The [PGSandbox MCP tool contract](/docs/mcp-tools/) keeps lifecycle authority separate from task-role SQL.
+PGSandbox owns the database lifecycle, not the concurrent schedule. The child test process owns both connections, barriers, transaction boundaries, and the business invariant. The [PGSandbox MCP tool contract](/docs/mcp) keeps lifecycle authority separate from task-role SQL.
 
 ## 1. Create a deterministic isolation test
 
@@ -304,7 +304,7 @@ pgsandbox with-database \
 
 `pgsandbox with-database` creates a tracked database and restricted login role, injects `PGSANDBOX_DATABASE_URL` and standard connection variables into the child, supervises its timeout and output, then applies the selected cleanup policy. The repository's [agent test-session documentation](https://github.com/LVTD-LLC/pgsandbox/blob/main/docs/agent-testing.md) defines the structured child and cleanup result.
 
-One child process is important. Separate MCP `run_sql` calls do not preserve two open physical sessions across requests. The same process boundary appears in the [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database/), which explains how to keep repository setup, test execution, and cleanup in one bounded session.
+One child process is important. Separate MCP `run_sql` calls do not preserve two open physical sessions across requests. The same process boundary appears in the [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database), which explains how to keep repository setup, test execution, and cleanup in one bounded session.
 
 Use `--cleanup always` for CI and unattended coding-agent work. Inspect the cleanup result. If you retain a failed sandbox for diagnosis, keep its safe database ID and delete it explicitly after inspection; never print its connection URL. TTL marks eligibility for `cleanup_expired`, not automatic deletion. After expiry, invoke that cleanup explicitly or through a user-owned scheduler, scope it to the intended profile and resources, and inspect its result.
 
@@ -323,7 +323,7 @@ The last two rows carry the information that a simple nonrepeatable-read demo mi
 
 Do not turn "one worker aborts" into a fixed worker assertion. PostgreSQL can choose either transaction as the serialization failure. Assert one commit, one `40001`, and the final invariant.
 
-The harness intentionally does not retry the Serializable loser. This test isolates level behavior. Application retry belongs in a separate test that proves the entire unit of work is replayed, as shown in the [Postgres serialization failure retry guide](/blog/test-postgres-serialization-failure-retries/).
+The harness intentionally does not retry the Serializable loser. This test isolates level behavior. Application retry belongs in a separate test that proves the entire unit of work is replayed, as shown in the [Postgres serialization failure retry guide](/blog/test-postgres-serialization-failure-retries).
 
 ## 4. Choose isolation from the application invariant
 
@@ -352,9 +352,9 @@ Isolation tests become flaky when timing is the hidden coordinator. Use database
 6. Assert final business state from a fresh connection after workers finish.
 7. Close every connection even when a worker fails.
 
-Do not reuse a pooled connection unless the test proves it received distinct backend sessions. The [connection-pool failure guide](/blog/test-postgres-connection-pool-failures/) covers pool acquisition, backend termination, replacement, and recovery as a separate contract.
+Do not reuse a pooled connection unless the test proves it received distinct backend sessions. The [connection-pool failure guide](/blog/test-postgres-connection-pool-failures) covers pool acquisition, backend termination, replacement, and recovery as a separate contract.
 
-Do not combine deadlock, lock timeout, serialization failure, and query cancellation into one generic "concurrency error" case. The [deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts/) distinguishes SQLSTATE `40P01` from `55P03`; each condition protects a different boundary.
+Do not combine deadlock, lock timeout, serialization failure, and query cancellation into one generic "concurrency error" case. The [deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts) distinguishes SQLSTATE `40P01` from `55P03`; each condition protects a different boundary.
 
 ### What this harness does not prove
 

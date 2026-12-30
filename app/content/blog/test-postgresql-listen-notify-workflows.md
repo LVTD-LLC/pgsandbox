@@ -187,7 +187,7 @@ Add one application-level case that:
 5. Asserts the channel and a schema-valid payload.
 6. Reads the changed row and verifies the payload points to that durable state.
 
-For a trigger, inspect the installed definition before testing behavior. The [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers/) shows how to verify catalog declaration, firing paths, side effects, rollback, and cleanup. Keep the transport proof and publisher proof separate: when one fails, you should know whether PostgreSQL delivery or application wiring broke.
+For a trigger, inspect the installed definition before testing behavior. The [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers) shows how to verify catalog declaration, firing paths, side effects, rollback, and cleanup. Keep the transport proof and publisher proof separate: when one fails, you should know whether PostgreSQL delivery or application wiring broke.
 
 Payload assertions should be semantic. Parse JSON and assert required fields, types, version, and identifiers rather than comparing whitespace or object-key order. Include a schema version if independent deploys may change producers and consumers at different times.
 
@@ -195,7 +195,7 @@ Payload assertions should be semantic. Parse JSON and assert required fields, ty
 
 Use one child process so it can own both PostgreSQL connections for the full test. Separate PGSandbox `run_sql` calls are short-lived operations and cannot represent a stable listening session across transaction boundaries.
 
-The [one-shot integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) explains the complete session contract. For this proof:
+The [one-shot integration-test guide](/blog/run-integration-tests-disposable-postgres-database) explains the complete session contract. For this proof:
 
 ```bash
 pgsandbox with-database \
@@ -207,7 +207,7 @@ pgsandbox with-database \
   -- uv run --with "psycopg[binary]" python tests/listen_notify_proof.py
 ```
 
-PGSandbox creates a fresh database and scoped login role, injects `PGSANDBOX_DATABASE_URL` and standard libpq variables into the child process, bounds its output, and removes the database according to the cleanup policy. The application test never needs the admin connection that created the sandbox. See the [MCP tool contract](/docs/mcp-tools/) and [resource model](/docs/architecture/) for that authority boundary.
+PGSandbox creates a fresh database and scoped login role, injects `PGSANDBOX_DATABASE_URL` and standard libpq variables into the child process, bounds its output, and removes the database according to the cleanup policy. The application test never needs the admin connection that created the sandbox. See the [MCP tool contract](/docs/mcp) and [resource model](/docs/getting-started) for that authority boundary.
 
 Use `--cleanup on-success` temporarily when a failed test needs database inspection. Delete the retained sandbox explicitly after inspection and inspect the result. TTL marks eligibility for `cleanup_expired`, not automatic deletion. After expiry, invoke that cleanup explicitly or through a user-owned scheduler, scoped to the intended profile and resources. Never print the injected connection URL in test output or PR evidence.
 
@@ -241,7 +241,7 @@ PostgreSQL delivers notifications to a listening client between transactions. A 
 
 ### Waiting without a timeout
 
-An unbounded `next(conn.notifies())` can hang CI forever. Give every negative and positive receive a deadline, then add a longer outer process timeout. The [statement-timeout and cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation/) explains why server, driver, and process deadlines prove different boundaries.
+An unbounded `next(conn.notifies())` can hang CI forever. Give every negative and positive receive a deadline, then add a longer outer process timeout. The [statement-timeout and cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation) explains why server, driver, and process deadlines prove different boundaries.
 
 ### Testing only the happy path
 

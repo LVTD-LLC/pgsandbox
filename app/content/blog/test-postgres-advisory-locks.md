@@ -72,7 +72,7 @@ A reviewable advisory-lock test should answer five questions:
 
 A one-line `pg_try_advisory_lock` example proves only acquisition. This contract also proves contention, ownership visibility, rollback behavior, and final release.
 
-The [PGSandbox MCP tool contract](/docs/mcp-tools/) provides the disposable database lifecycle. The lock harness belongs in one child test process because it must keep two physical database sessions open at the same time.
+The [PGSandbox MCP tool contract](/docs/mcp) provides the disposable database lifecycle. The lock harness belongs in one child test process because it must keep two physical database sessions open at the same time.
 
 ## 1. Create a deterministic advisory-lock test
 
@@ -234,7 +234,7 @@ pgsandbox with-database \
     python tests/postgres_advisory_lock_proof.py
 ```
 
-`with-database` creates a tracked database and scoped login role, injects `PGSANDBOX_DATABASE_URL`, captures bounded credential-redacted output, and applies the requested cleanup policy. The [agent test-session guide](/blog/run-integration-tests-disposable-postgres-database/) explains the versioned result and cleanup fields.
+`with-database` creates a tracked database and scoped login role, injects `PGSANDBOX_DATABASE_URL`, captures bounded credential-redacted output, and applies the requested cleanup policy. The [agent test-session guide](/blog/run-integration-tests-disposable-postgres-database) explains the versioned result and cleanup fields.
 
 On PostgreSQL 15.20 with PGSandbox 0.5.0, the revised harness returned `status: "succeeded"` and `cleanup.deleted: true`. As a negative control, leaving the holder open caused the disconnect assertion to fail; the runner reported `status: "child-failed"` and still deleted that sandbox. Treat the child proof and cleanup as separate checks.
 
@@ -272,7 +272,7 @@ Prefer transaction-level advisory locks when the critical section is exactly one
 
 Use session-level locks only when the protected work must span transaction boundaries. They are appropriate for some leader-election, scheduler, and cross-transaction coordination patterns, but the connection becomes the owner. In a connection pool, returning that connection does not necessarily end its PostgreSQL session.
 
-That pooling boundary is easy to miss. A session-level lock acquired through a pooled connection can outlive the request that borrowed it. The application must unlock in a `finally` path before returning the connection, or intentionally close the physical session. The [connection-pool failure testing guide](/blog/test-postgres-connection-pool-failures/) covers how client-pool state differs from PostgreSQL backend state.
+That pooling boundary is easy to miss. A session-level lock acquired through a pooled connection can outlive the request that borrowed it. The application must unlock in a `finally` path before returning the connection, or intentionally close the physical session. The [connection-pool failure testing guide](/blog/test-postgres-connection-pool-failures) covers how client-pool state differs from PostgreSQL backend state.
 
 ### Do not mix key derivation rules
 
@@ -286,7 +286,7 @@ Avoid relying on a language runtime's default string hash unless its stability a
 
 `pg_try_advisory_lock` and `pg_try_advisory_xact_lock` return immediately. That removes scheduler timing from the contention assertion.
 
-If production uses blocking acquisition, keep one separate test with a short transaction-local `lock_timeout` and an outer process timeout. The [deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts/) shows how to classify `55P03` without waiting indefinitely.
+If production uses blocking acquisition, keep one separate test with a short transaction-local `lock_timeout` and an outer process timeout. The [deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts) shows how to classify `55P03` without waiting indefinitely.
 
 ### Close physical test connections on every path
 
@@ -320,7 +320,7 @@ Postgres advisory-lock proof
 - Cleanup: policy=always, deleted=<yes/no>, error=<stable code or none>
 ```
 
-To run this against your own configured Postgres server, [install and set up PGSandbox](/docs/install/), add the harness to the repository under test, and keep the structured proof with the concurrency-sensitive PR.
+To run this against your own configured Postgres server, [install and set up PGSandbox](/docs/getting-started), add the harness to the repository under test, and keep the structured proof with the concurrency-sensitive PR.
 
 ## Frequently asked questions
 

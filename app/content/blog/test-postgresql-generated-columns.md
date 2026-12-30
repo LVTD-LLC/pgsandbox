@@ -44,7 +44,7 @@ Generated values are not available at every point in a write. PostgreSQL documen
 
 Virtual columns are different: PostgreSQL does not compute them while triggers fire. Trigger code should not read a virtual generated value from `NEW` or `OLD`. This makes a migration from stored to virtual more than a storage choice when trigger functions depend on the generated field.
 
-The companion [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers/) covers the broader declaration, firing-matrix, side-effect, and rollback checks. Add the generation boundary here when the trigger reads or changes a row involved in a generation expression.
+The companion [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers) covers the broader declaration, firing-matrix, side-effect, and rollback checks. Add the generation boundary here when the trigger reads or changes a row involved in a generation expression.
 
 ## The Generation Boundary Proof
 
@@ -62,7 +62,7 @@ Most examples stop after `SELECT` returns a calculated value. The proof separate
 
 ## 1. Inspect the installed generated column
 
-Run the repository's real migration first. Recreating a similar table inside the test proves the example DDL, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr/) shows how to apply the real upgrade path and retain compact evidence before an agent opens a PR.
+Run the repository's real migration first. Recreating a similar table inside the test proves the example DDL, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr) shows how to apply the real upgrade path and retain compact evidence before an agent opens a PR.
 
 Start with the portable information-schema view:
 
@@ -376,6 +376,6 @@ No. PostgreSQL 18 introduced virtual generated columns and made virtual the defa
 
 ### Why use a disposable database for generated-column tests?
 
-The proof applies real migrations, sends a forbidden write, may install test triggers and runs on several majors. A [database sandbox](/blog/what-is-database-sandbox/) gives each run a clean start and removes it afterwards. For a whole suite, see [integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database/).
+The proof applies real migrations, sends a forbidden write, may install test triggers and runs on several majors. A [database sandbox](/blog/what-is-database-sandbox) gives each run a clean start and removes it afterwards. For a whole suite, see [integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database).
 
 *Tested December 19, 2026 with PostgreSQL 17.12 through the PGSandbox runner and Python psycopg 3. PostgreSQL 18 behavior is described from the official documentation.*

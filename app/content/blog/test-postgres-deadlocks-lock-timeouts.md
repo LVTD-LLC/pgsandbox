@@ -41,7 +41,7 @@ The two paths need different tests:
 | Serialization failure | Concurrent result cannot be serialized at the selected isolation level | `40001` (`serialization_failure`) | Retry the complete transaction from a fresh snapshot |
 | Statement cancellation | The statement exceeds `statement_timeout` or is canceled | `57014` (`query_canceled`) | Classify it separately from lock acquisition failure |
 
-Those codes come from PostgreSQL's current [SQLSTATE appendix](https://www.postgresql.org/docs/current/errcodes-appendix.html). Branch on the code, not localized error text. The [statement-timeout and query-cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation/) shows how to prove both `57014` paths and connection recovery; the [PGSandbox error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents/) applies the same classification rule to MCP tool responses.
+Those codes come from PostgreSQL's current [SQLSTATE appendix](https://www.postgresql.org/docs/current/errcodes-appendix.html). Branch on the code, not localized error text. The [statement-timeout and query-cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation) shows how to prove both `57014` paths and connection recovery; the [PGSandbox error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents) applies the same classification rule to MCP tool responses.
 
 `deadlock_timeout` is different again. It controls how long PostgreSQL waits on a lock before running the deadlock detector. The [lock-management settings reference](https://www.postgresql.org/docs/current/runtime-config-locks.html) documents a default of one second and notes that the check has a cost. An application test normally should not rewrite this cluster-level diagnostic setting. Bound the test process and accept the server's configured detector interval.
 
@@ -65,9 +65,9 @@ The concurrency harness must keep two connections and two transactions open at t
 
 PGSandbox's [`run_sql` implementation](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/2e709adbd78189ee561d5c394151d97e377f1f6b/rust-src/postgres.rs#L2640-L2672) opens a sandbox connection for one tool call and drops it before returning. Separate `run_sql` calls are therefore useful for bounded setup and proof queries, but they are not a multi-session transaction coordinator. Trying to alternate `BEGIN` and `UPDATE` across independent calls will not preserve the intended open transactions.
 
-If the failure occurs before a query gets a client, test that boundary separately. The [Postgres connection pool failure guide](/blog/test-postgres-connection-pool-failures/) uses pool counters and a bounded acquisition timeout to distinguish client-pool saturation from PostgreSQL lock waits and server connection limits.
+If the failure occurs before a query gets a client, test that boundary separately. The [Postgres connection pool failure guide](/blog/test-postgres-connection-pool-failures) uses pool counters and a bounded acquisition timeout to distinguish client-pool saturation from PostgreSQL lock waits and server connection limits.
 
-Use `pgsandbox with-database` instead. The command creates one disposable database and scoped role, injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and standard libpq variables into one child process, then supervises its exit and cleanup. The [one-shot integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) covers the full session result contract.
+Use `pgsandbox with-database` instead. The command creates one disposable database and scoped role, injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, and standard libpq variables into one child process, then supervises its exit and cleanup. The [one-shot integration-test guide](/blog/run-integration-tests-disposable-postgres-database) covers the full session result contract.
 
 This is a product-led boundary, not a workaround:
 
@@ -253,7 +253,7 @@ pgsandbox with-database \
 
 PGSandbox supplies the connection to the child. Do not print `PGSANDBOX_DATABASE_URL`, `DATABASE_URL`, `PGPASSWORD`, or a derived DSN. The structured session output carries safe database identity, child status, bounded redacted output, expiry, and cleanup state.
 
-Use `--cleanup always` for CI and unattended agent runs. During active debugging, `--cleanup on-success` can retain a failed sandbox until explicit deletion or an expired-cleanup call. TTL marks eligibility for `cleanup_expired`; call it explicitly or use a user-owned scheduler, and inspect the cleanup result. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) explains how to choose enough review and recovery time without creating a long-lived test database.
+Use `--cleanup always` for CI and unattended agent runs. During active debugging, `--cleanup on-success` can retain a failed sandbox until explicit deletion or an expired-cleanup call. TTL marks eligibility for `cleanup_expired`; call it explicitly or use a user-owned scheduler, and inspect the cleanup result. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values) explains how to choose enough review and recovery time without creating a long-lived test database.
 
 The outer 45-second timeout protects the runner if the coordination code breaks or the server has an unusual detector setting. It is not the assertion for either database error. The database-side SQLSTATE remains the classification evidence.
 
@@ -319,7 +319,7 @@ For a disposable test, the diagnostic questions are narrow:
 
 PostgreSQL's deadlock guidance recommends consistent lock ordering as the primary prevention. If a cycle cannot be ruled out, retry the complete transaction, not the single failed statement.
 
-Serialization failures need a separate proof because `40001` protects an isolation invariant rather than reporting a lock-wait cycle. The [Postgres serialization failure retry guide](/blog/test-postgres-serialization-failure-retries/) forces overlapping Serializable snapshots, catches the failure around commit, and proves the losing operation recomputes its decision in a fresh transaction.
+Serialization failures need a separate proof because `40001` protects an isolation invariant rather than reporting a lock-wait cycle. The [Postgres serialization failure retry guide](/blog/test-postgres-serialization-failure-retries) forces overlapping Serializable snapshots, catches the failure around commit, and proves the losing operation recomputes its decision in a fresh transaction.
 
 Keep two tests:
 
@@ -356,11 +356,11 @@ The transaction has already failed. Roll it back and replay the complete transac
 
 ### Running the proof against a shared database
 
-A concurrency test deliberately blocks and aborts work. Run it against a task-scoped [database sandbox](/blog/what-is-database-sandbox/) with its own role, TTL, and cleanup path.
+A concurrency test deliberately blocks and aborts work. Run it against a task-scoped [database sandbox](/blog/what-is-database-sandbox) with its own role, TTL, and cleanup path.
 
 ### Alternating MCP SQL calls to imitate sessions
 
-PGSandbox `run_sql` calls are bounded request/response operations. Use the repository test process for concurrent connections and use the [bounded SQL workflow](/blog/postgres-run-sql-bounded-results/) for setup or compact post-test evidence.
+PGSandbox `run_sql` calls are bounded request/response operations. Use the repository test process for concurrent connections and use the [bounded SQL workflow](/blog/postgres-run-sql-bounded-results) for setup or compact post-test evidence.
 
 ## PR-ready deadlock test proof
 
@@ -399,7 +399,7 @@ Usually no. It is a server diagnostic setting with a default of one second, and 
 
 No reliable multi-session transaction can be built from separate calls because each call opens and closes its own connection. Run a child test process through `pgsandbox with-database` and let that process own both concurrent connections.
 
-If the application needs cooperative mutual exclusion rather than a deliberate deadlock cycle, use the [Postgres advisory-lock testing guide](/blog/test-postgres-advisory-locks/) to prove key identity, contention, catalog visibility, and release lifetime with two physical connections.
+If the application needs cooperative mutual exclusion rather than a deliberate deadlock cycle, use the [Postgres advisory-lock testing guide](/blog/test-postgres-advisory-locks) to prove key identity, contention, catalog visibility, and release lifetime with two physical connections.
 
 ### Should an application retry a deadlock?
 

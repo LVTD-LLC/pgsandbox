@@ -56,7 +56,7 @@ A cascade can continue through more than one relationship. If `accounts` deletes
 
 `ON DELETE CASCADE` is part of a foreign-key data policy. It deletes matching rows while keeping the tables and constraints.
 
-If the foreign key uses deferrable `NO ACTION` instead, the important behavior moves from propagation to validation timing. Use the [PostgreSQL deferrable constraint proof](/blog/test-postgres-deferrable-constraints/) to test immediate rejection, temporary invalidity, explicit validation, and commit-time failure. `RESTRICT` does not permit the same deferred check.
+If the foreign key uses deferrable `NO ACTION` instead, the important behavior moves from propagation to validation timing. Use the [PostgreSQL deferrable constraint proof](/blog/test-postgres-deferrable-constraints) to test immediate rejection, temporary invalidity, explicit validation, and commit-time failure. `RESTRICT` does not permit the same deferred check.
 
 `DROP ... CASCADE` is a schema dependency operation. PostgreSQL's [dependency-tracking documentation](https://www.postgresql.org/docs/current/ddl-depend.html) explains that dropping a referenced table with `CASCADE` can remove the foreign-key constraint that depends on it. It does not mean "exercise the foreign key's row-deletion rule."
 
@@ -380,11 +380,11 @@ pgsandbox with-database \
   -- python tests/postgres_cascade_proof.py
 ```
 
-`with-database` creates a tracked database and scoped login role, injects the sandbox connection into the child process, captures bounded output, and applies the selected cleanup policy. The broader [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) explains that one-shot lifecycle and the evidence returned to an agent.
+`with-database` creates a tracked database and scoped login role, injects the sandbox connection into the child process, captures bounded output, and applies the selected cleanup policy. The broader [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database) explains that one-shot lifecycle and the evidence returned to an agent.
 
 If your repository already has a migration runner, replace `reset_fixture()` with the real migration command and seed only the two compact graphs. The cascade proof should exercise the schema your application will ship, not a hand-written approximation.
 
-The task role owns its sandbox database but does not receive cluster-wide admin authority. That separation follows the [per-sandbox Postgres role model](/blog/per-sandbox-postgres-roles-coding-agents/) and keeps deliberate destructive tests inside one disposable database.
+The task role owns its sandbox database but does not receive cluster-wide admin authority. That separation follows the [per-sandbox Postgres role model](/blog/per-sandbox-postgres-roles-coding-agents) and keeps deliberate destructive tests inside one disposable database.
 
 ## 3. Interpret the cascade proof
 
@@ -403,7 +403,7 @@ The task relationship does not declare `ON UPDATE CASCADE`, so PostgreSQL report
 
 Schema inspection matters during migrations that drop and recreate constraints. A behavioral test with no matching child rows can pass even when the new constraint has the wrong action. The declaration check fails immediately.
 
-PostgreSQL implements foreign-key enforcement with internal triggers, but application-owned triggers need a different catalog filter and firing matrix. The [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers/) shows how to exclude `tgisinternal`, inspect rendered user-trigger definitions, and prove target rows, side effects, SQLSTATE failures, and rollback separately.
+PostgreSQL implements foreign-key enforcement with internal triggers, but application-owned triggers need a different catalog filter and firing matrix. The [PostgreSQL trigger testing guide](/blog/test-postgresql-triggers) shows how to exclude `tgisinternal`, inspect rendered user-trigger definitions, and prove target rows, side effects, SQLSTATE failures, and rollback separately.
 
 ### Propagation: assert the complete graph
 
@@ -449,7 +449,7 @@ Changing an existing foreign key deserves two lanes:
 1. **Existing-data lane:** clone or seed a representative pre-migration database, run the migration, inspect the installed action, and exercise target plus control graphs.
 2. **Fresh-schema lane:** build a new database from the complete migration history and run the same proof.
 
-The existing-data lane catches validation and migration-order problems. The fresh-schema lane catches drift between the current schema and the path a new environment follows. The [database migration testing workflow](/blog/database-migration-testing-agent-pr/) shows how to collect before/after schema evidence in a disposable database.
+The existing-data lane catches validation and migration-order problems. The fresh-schema lane catches drift between the current schema and the path a new environment follows. The [database migration testing workflow](/blog/database-migration-testing-agent-pr) shows how to collect before/after schema evidence in a disposable database.
 
 For a migration that replaces a constraint, give it an explicit name and make the transition reviewable:
 
@@ -511,7 +511,7 @@ Constraint messages can change or be localized. Assert SQLSTATE `23503` and, whe
 
 ### Running destructive proofs in shared development data
 
-Even a correct cascade deliberately deletes rows. Run it in a fresh [database sandbox](/blog/what-is-database-sandbox/) with a bounded TTL and explicit cleanup.
+Even a correct cascade deliberately deletes rows. Run it in a fresh [database sandbox](/blog/what-is-database-sandbox) with a bounded TTL and explicit cleanup.
 
 ## PR-ready cascade proof
 

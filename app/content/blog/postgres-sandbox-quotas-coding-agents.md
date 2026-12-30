@@ -45,7 +45,7 @@ This accounting boundary has several practical consequences.
 
 First, the quota is **per profile**. An owner with two active sandboxes on `local-pg17` and one on `local-pg18` has separate counts. That is useful when profiles represent different PostgreSQL versions or operational policies, but it means a profile quota is not a machine-wide total.
 
-Second, expired rows do not consume quota slots, even if cleanup has not removed the underlying database and role yet. Expiry and deletion remain different lifecycle states. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) explains why a deadline makes a sandbox eligible for cleanup rather than guaranteeing immediate removal.
+Second, expired rows do not consume quota slots, even if cleanup has not removed the underlying database and role yet. Expiry and deletion remain different lifecycle states. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values) explains why a deadline makes a sandbox eligible for cleanup rather than guaranteeing immediate removal.
 
 Third, owner identity is the key. PGSandbox skips the owner-quota check when `owner` is missing or blank. A quota cannot contain anonymous work. On a shared profile, treat owner as required workflow input even though the tool schema allows it to be omitted.
 
@@ -63,7 +63,7 @@ PostgreSQL documents `max_connections` as the server's concurrent connection cei
 
 Neither setting answers, "How many disposable databases may this coding agent leave active?" A sandbox database may have zero connections while waiting for review, or several connections during a test. Database lifecycle count belongs in the lifecycle layer, while connection capacity belongs in PostgreSQL.
 
-The login boundary needs its own review too. A generated role is paired with one sandbox by PGSandbox, but PostgreSQL roles exist at cluster scope. The [per-sandbox Postgres role guide](/blog/per-sandbox-postgres-roles-coding-agents/) explains what database ownership isolates, why the task role must not receive lifecycle privileges, and when operators need separate `CONNECT` or `pg_hba.conf` policy.
+The login boundary needs its own review too. A generated role is paired with one sandbox by PGSandbox, but PostgreSQL roles exist at cluster scope. The [per-sandbox Postgres role guide](/blog/per-sandbox-postgres-roles-coding-agents) explains what database ownership isolates, why the task role must not receive lifecycle privileges, and when operators need separate `CONNECT` or `pg_hba.conf` policy.
 
 That separation follows a broader MCP security principle: minimize the server's scope and privileges instead of relying on instructions alone. The MCP security guidance recommends restricted access and scope minimization for servers that can act on local resources ([MCP security best practices](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices)). A per-owner lifecycle quota is one narrow policy boundary around a destructive-capable database tool surface.
 
@@ -99,7 +99,7 @@ Then put volatile details in labels:
 }
 ```
 
-This gives the quota a stable subject while preserving task-level traceability. The [owner and label policy](/blog/owner-label-policy-shared-pgsandbox-profiles/) covers naming, cleanup filters, and low-cardinality labels in more detail.
+This gives the quota a stable subject while preserving task-level traceability. The [owner and label policy](/blog/owner-label-policy-shared-pgsandbox-profiles) covers naming, cleanup filters, and low-cardinality labels in more detail.
 
 Avoid owners such as a timestamp, UUID, or model message id. Those values are excellent run labels and poor quota identities because no two creates share the same budget.
 
@@ -175,7 +175,7 @@ Every create or clone request should carry the stable owner. A normal create can
 }
 ```
 
-The [MCP tool contract](/docs/mcp-tools/) describes `create_database`, `clone_database`, `list_databases`, `delete_database`, and `cleanup_expired`. Keep lifecycle operations on that narrow tool surface. Run application SQL through the returned sandbox role rather than the admin profile.
+The [MCP tool contract](/docs/mcp) describes `create_database`, `clone_database`, `list_databases`, `delete_database`, and `cleanup_expired`. Keep lifecycle operations on that narrow tool surface. Run application SQL through the returned sandbox role rather than the admin profile.
 
 Add one policy sentence to the agent's setup instructions:
 
@@ -198,7 +198,7 @@ When creation reports that the owner meets `maxActiveDatabasesPerOwner`, do not 
 5. Run the scoped cleanup only when the preview matches the intended resources.
 6. Retry the original create with the original owner and profile.
 
-The [cleanup_expired guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources/) shows the dry-run and filter flow. For resources outside PGSandbox metadata, stop and hand cleanup to a database operator rather than guessing from a name prefix.
+The [cleanup_expired guide](/blog/how-to-use-cleanup-expired-for-stale-pgsandbox-resources) shows the dry-run and filter flow. For resources outside PGSandbox metadata, stop and hand cleanup to a database operator rather than guessing from a name prefix.
 
 Do not delete the oldest sandbox automatically. Age is not proof that work is disposable. Check the task label, retention reason, and evidence state first.
 
@@ -290,8 +290,8 @@ List databases for the same owner and profile, delete completed work by `databas
 
 ## Related pages
 
-- [PGSandbox architecture](/docs/architecture/)
-- [PGSandbox MCP tool contract](/docs/mcp-tools/)
-- [Choosing Postgres sandbox TTLs](/blog/postgres-sandbox-ttl-values/)
-- [Owner and label policy for shared profiles](/blog/owner-label-policy-shared-pgsandbox-profiles/)
-- [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/)
+- [PGSandbox architecture](/docs/getting-started)
+- [PGSandbox MCP tool contract](/docs/mcp)
+- [Choosing Postgres sandbox TTLs](/blog/postgres-sandbox-ttl-values)
+- [Owner and label policy for shared profiles](/blog/owner-label-policy-shared-pgsandbox-profiles)
+- [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist)

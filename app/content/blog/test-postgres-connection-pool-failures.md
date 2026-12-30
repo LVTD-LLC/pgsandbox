@@ -44,7 +44,7 @@ Keep the two conditions separate:
 
 The distinction changes the fix. A pool acquisition timeout may indicate leaked clients, slow queries, or request concurrency above the process budget. A PostgreSQL refusal points to the aggregate connection budget across every service and pool. A statement timeout or lock timeout means a client was acquired and SQL execution started.
 
-The [Postgres deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts/) tests that last category. This guide stops at the connection boundary.
+The [Postgres deadlock and lock-timeout guide](/blog/test-postgres-deadlocks-lock-timeouts) tests that last category. This guide stops at the connection boundary.
 
 ## The Pool Failure Proof Contract
 
@@ -279,7 +279,7 @@ This is narrower than a full outage test. It does not prove DNS failure, TLS rot
 
 ## 4. Run the proof in a disposable database
 
-Install PGSandbox with the [setup guide](/docs/install/). Check the installed CLI and the managed-local major before starting the pool test:
+Install PGSandbox with the [setup guide](/docs/getting-started). Check the installed CLI and the managed-local major before starting the pool test:
 
 ```bash
 pgsandbox --version
@@ -313,7 +313,7 @@ Use `--cleanup on-success` only during active debugging. If the child fails, ins
 pgsandbox delete-database --database-id <safe-database-id> --postgres-version 18
 ```
 
-The angle-bracket value is a placeholder from the session result, not a database URL. Inspect the deletion result before marking cleanup complete. TTL records when a retained sandbox becomes eligible for `cleanup_expired`; expiry does not delete the database or role. After expiry, invoke that cleanup explicitly or through an existing user-owned scheduler, scoped to the intended resources. See the [manual versus expired cleanup workflow](/blog/cleanup-expired-vs-manual-postgres-cleanup/) and [sandbox TTL guide](/blog/postgres-sandbox-ttl-values/).
+The angle-bracket value is a placeholder from the session result, not a database URL. Inspect the deletion result before marking cleanup complete. TTL records when a retained sandbox becomes eligible for `cleanup_expired`; expiry does not delete the database or role. After expiry, invoke that cleanup explicitly or through an existing user-owned scheduler, scoped to the intended resources. See the [manual versus expired cleanup workflow](/blog/cleanup-expired-vs-manual-postgres-cleanup) and [sandbox TTL guide](/blog/postgres-sandbox-ttl-values).
 
 `with-database` is the product-led boundary that makes this useful:
 
@@ -323,7 +323,7 @@ The angle-bracket value is a placeholder from the session result, not a database
 - an outer timeout stops a hung proof;
 - cleanup remains explicit and machine-readable.
 
-The broader [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) covers migrations, test commands, environment aliases, and session result handling.
+The broader [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database) covers migrations, test commands, environment aliases, and session result handling.
 
 ## 5. Diagnose the layer that failed
 
@@ -351,7 +351,7 @@ Verify the terminator and target use the same sandbox role and that the PID came
 
 ### The pool reported the error but did not recover
 
-Check that the error listener is installed before terminating the idle client. Then inspect whether the driver removed the dead client and whether a new connection attempt reached PostgreSQL. The [MCP error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents/) shows the same classification discipline for PGSandbox tool failures: preserve the failure layer and stable code rather than retrying every database-looking error.
+Check that the error listener is installed before terminating the idle client. Then inspect whether the driver removed the dead client and whether a new connection attempt reached PostgreSQL. The [MCP error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents) shows the same classification discipline for PGSandbox tool failures: preserve the failure layer and stable code rather than retrying every database-looking error.
 
 ## Common Postgres connection pool testing mistakes
 
@@ -377,7 +377,7 @@ Connection URLs contain credentials. Record the safe sandbox ID from the PGSandb
 
 ### Returning a session-level advisory lock to the pool
 
-Returning a client to an application pool does not necessarily end its PostgreSQL session. A session-level advisory lock can therefore outlive the request that acquired it. The [advisory-lock test workflow](/blog/test-postgres-advisory-locks/) proves rollback, explicit release, and physical disconnect as separate boundaries.
+Returning a client to an application pool does not necessarily end its PostgreSQL session. A session-level advisory lock can therefore outlive the request that acquired it. The [advisory-lock test workflow](/blog/test-postgres-advisory-locks) proves rollback, explicit release, and physical disconnect as separate boundaries.
 
 ## PR-ready connection pool proof
 

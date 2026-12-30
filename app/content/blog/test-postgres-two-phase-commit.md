@@ -96,7 +96,7 @@ The right value depends on the coordinator's maximum in-flight work. PostgreSQL 
 
 Register that server as an explicit PGSandbox profile, then select the profile by name. PGSandbox remains responsible for creating and tracking the task database. The profile operator remains responsible for PostgreSQL startup configuration.
 
-This boundary follows the [PGSandbox architecture](/docs/architecture/): lifecycle commands use the configured admin connection, while test SQL runs through a scoped role inside the sandbox database. PGSandbox manages a local Postgres cluster by default, and setup can install missing binaries through a supported package manager when available. It does not provide hosted databases or enable two-phase commit for this test: configure the selected server deliberately before running the harness.
+This boundary follows the [PGSandbox architecture](/docs/getting-started): lifecycle commands use the configured admin connection, while test SQL runs through a scoped role inside the sandbox database. PGSandbox manages a local Postgres cluster by default, and setup can install missing binaries through a supported package manager when available. It does not provide hosted databases or enable two-phase commit for this test: configure the selected server deliberately before running the harness.
 
 ## 2. Create a deterministic two-phase commit test
 
@@ -263,7 +263,7 @@ pgsandbox with-database \
   -- python tests/postgres_two_phase_commit_proof.py
 ```
 
-`with-database` creates a tracked database and scoped login role, injects its connection string into the child process, and captures bounded output. The [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) covers the broader one-shot session contract.
+`with-database` creates a tracked database and scoped login role, injects its connection string into the child process, and captures bounded output. The [disposable Postgres integration-test guide](/blog/run-integration-tests-disposable-postgres-database) covers the broader one-shot session contract.
 
 Use `on-success` rather than assuming that cleanup can always delete a failed 2PC test immediately. If the child process is killed after `PREPARE TRANSACTION` but before its `finally` block, PostgreSQL may still have a prepared transaction attached to the sandbox database. Preserve the failed sandbox, inspect it, resolve the known GID, and then delete it.
 
@@ -309,7 +309,7 @@ This paired assertion distinguishes four bugs that one happy path misses: a coor
 
 The test's `finally` block rolls back only GIDs from its own in-memory list. It then verifies that neither remains. It never performs a blanket cleanup of every prepared transaction on the server.
 
-That narrow cleanup follows the same ownership principle as the [per-sandbox Postgres role guide](/blog/per-sandbox-postgres-roles-coding-agents/): task code should resolve only resources it can identify as its own. Cluster-wide recovery belongs to an operator or transaction manager with durable decision records.
+That narrow cleanup follows the same ownership principle as the [per-sandbox Postgres role guide](/blog/per-sandbox-postgres-roles-coding-agents): task code should resolve only resources it can identify as its own. Cluster-wide recovery belongs to an operator or transaction manager with durable decision records.
 
 ## 5. Treat recovery as part of the test
 
@@ -344,7 +344,7 @@ Database cleanup and prepared-transaction recovery are ordered operations:
 4. verify `pg_prepared_xacts` has no rows for the database;
 5. delete the PGSandbox database and role.
 
-PostgreSQL can refuse database removal while prepared transactions remain. The [manual cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup/) explains why connection termination alone does not resolve that blocker.
+PostgreSQL can refuse database removal while prepared transactions remain. The [manual cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup) explains why connection termination alone does not resolve that blocker.
 
 ## Common two-phase commit test mistakes
 
@@ -390,7 +390,7 @@ PostgreSQL 2PC proof
 
 Do not paste the sandbox connection string or role password into the PR. Keep the evidence structural: profile name, redacted database identity, configuration value, branch outcomes, remaining-GID count, and cleanup result.
 
-The same evidence shape works for an MCP-driven agent. The agent can use the [PGSandbox MCP tool contract](/docs/mcp-tools/) to create and inspect the disposable database, then run the repository harness through the one-shot CLI session. The agent orchestrates the test inside a profile that an operator has already configured for prepared transactions.
+The same evidence shape works for an MCP-driven agent. The agent can use the [PGSandbox MCP tool contract](/docs/mcp) to create and inspect the disposable database, then run the repository harness through the one-shot CLI session. The agent orchestrates the test inside a profile that an operator has already configured for prepared transactions.
 
 ## Frequently asked questions
 

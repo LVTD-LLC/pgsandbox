@@ -116,7 +116,7 @@ The [system information functions](https://www.postgresql.org/docs/current/funct
 
 ## How PGSandbox gives an agent or test a role
 
-[PGSandbox](/docs/welcome/) takes the disposable-identity row of the table above and adds a cluster boundary. Each run gets its own PostgreSQL cluster, copied from a template you build once. Inside that cluster, your code connects as a non-superuser login role called `sandbox`, which owns the `postgres` database.
+[PGSandbox](/docs/welcome) takes the disposable-identity row of the table above and adds a cluster boundary. Each run gets its own PostgreSQL cluster, copied from a template you build once. Inside that cluster, your code connects as a non-superuser login role called `sandbox`, which owns the `postgres` database.
 
 The open-source [runner](https://github.com/LVTD-LLC/pgsandbox) is a single script. The flow looks like this:
 
@@ -191,7 +191,7 @@ A cluster per run removes most of that work. There are no other tenants' databas
 
 - The runner is Linux only and is built for one trusted account. It is not a boundary against untrusted code or tenants. Use synthetic data, never production data or secrets.
 - The runner accepts the extensions `pgcrypto`, `citext`, `hstore` and `uuid-ossp`.
-- There is also a hosted beta. The `./pg-cloud` wrapper creates a database, sets `DATABASE_URL` for a child command and requests deletion afterwards. It has beta limits, including 3 live databases per account, and running databases may be lost during maintenance. See the [API docs](/docs/api/).
+- There is also a hosted beta. The `./pg-cloud` wrapper creates a database, sets `DATABASE_URL` for a child command and requests deletion afterwards. It has beta limits, including 3 live databases per account, and running databases may be lost during maintenance. See the [API docs](/docs/api).
 - The hosted service also has an [MCP server](/docs/mcp). An agent can use it to build a template, start a database, run SQL in it and delete it.
 
 ## Common PostgreSQL ROLE vs USER mistakes
@@ -210,7 +210,7 @@ A shared privilege bundle does not need to authenticate. Keep it `NOLOGIN`, gran
 
 ### Handing the agent the admin connection
 
-No naming convention fixes an overpowered credential. The [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/) covers this in more detail. Keep provisioning authority with the tool that creates the database, and give the agent only the connection it needs for the task.
+No naming convention fixes an overpowered credential. The [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist) covers this in more detail. Keep provisioning authority with the tool that creates the database, and give the agent only the connection it needs for the task.
 
 ## A credential policy you can copy
 
@@ -244,8 +244,8 @@ A non-superuser login role named `sandbox` that owns the `postgres` database in 
 ## Related pages
 
 - [Set up the open-source runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md)
-- [Templates](/docs/templates/)
-- [Expiry and cleanup](/docs/expiry/)
+- [Templates](/docs/templates)
+- [Expiry and cleanup](/docs/expiry)
 - [Create a Postgres user limited to one database](/blog/per-sandbox-postgres-roles-coding-agents)
-- [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist/)
-- [What is a database sandbox?](/blog/what-is-database-sandbox/)
+- [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist)
+- [What is a database sandbox?](/blog/what-is-database-sandbox)
