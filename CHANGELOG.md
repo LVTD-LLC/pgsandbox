@@ -4,6 +4,8 @@
 
 - Keep words whole in blog, docs and legal tables on phones; a table that is too wide scrolls inside its own box.
 - Name every cookie on the privacy page: short-lived ones for an invitation, email confirmation, a sign-in code and connecting an app, and the one-year PostHog analytics cookie.
+- Add ephemeral databases to the database sandbox post: two tested scripts that create and delete a temporary database or server, what `DROP DATABASE` leaves behind or refuses to drop, and a cleanup query for interrupted runs.
+- Point internal links in blog posts at final addresses instead of redirects.
 
 ## 2026-12-29
 

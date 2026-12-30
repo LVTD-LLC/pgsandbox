@@ -113,7 +113,7 @@ Use the **operator truth-table plus timing proof** to verify the full constraint
 
 ## 1. Inspect the installed exclusion constraint
 
-Apply the repository's real migration before running assertions. Recreating similar DDL inside the test proves the example, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr/) covers that boundary.
+Apply the repository's real migration before running assertions. Recreating similar DDL inside the test proves the example, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr) covers that boundary.
 
 PostgreSQL records exclusion constraints in [`pg_constraint`](https://www.postgresql.org/docs/current/catalog-pg-constraint.html) with `contype = 'x'`. The catalog also stores whether the constraint is deferrable, its initial timing, validation status, and the OID of its supporting index. PGSandbox's schema description and schema-diff workflows classify this object as an exclusion constraint, so use those for compact migration evidence and keep the direct catalog assertion in the executable test.
 
@@ -360,11 +360,11 @@ This separates three facts that a broad happy-path test can blur:
 - A transaction can opt into deferred checking and repair a temporary conflict.
 - An unrepaired conflict still fails with `23P01`, and its row does not commit.
 
-It also complements the broader [deferrable-constraint testing guide](/blog/test-postgres-deferrable-constraints/). That guide covers timing across several constraint types; this proof adds the exclusion-specific operator and range boundaries.
+It also complements the broader [deferrable-constraint testing guide](/blog/test-postgres-deferrable-constraints). That guide covers timing across several constraint types; this proof adds the exclusion-specific operator and range boundaries.
 
 ## 4. Run the proof in a disposable database
 
-Exclusion tests deliberately create invalid writes and failed transactions. Run them in a fresh task database instead of a shared development database. Follow the [PGSandbox MCP tool contract](/docs/mcp-tools/) if an MCP client owns the lifecycle, or use the one-shot CLI wrapper for a repository test command.
+Exclusion tests deliberately create invalid writes and failed transactions. Run them in a fresh task database instead of a shared development database. Follow the [PGSandbox MCP tool contract](/docs/mcp) if an MCP client owns the lifecycle, or use the one-shot CLI wrapper for a repository test command.
 
 The example needs `btree_gist`. PGSandbox installs requested extensions through its admin lifecycle only when the selected profile explicitly allows them. Do not give the sandbox role extension-management authority. Create or update a PostgreSQL 18 profile, add `btree_gist` to that profile's `allowedExtensions`, verify it with `list_profiles`, then request it during provisioning:
 
@@ -382,7 +382,7 @@ pgsandbox with-database \
 
 PGSandbox injects `PGSANDBOX_DATABASE_URL` and `DATABASE_URL` into the child process. It creates the database and scoped role, installs the allowlisted extension with lifecycle authority, runs the test, redacts generated credentials from bounded output, and applies the chosen cleanup policy.
 
-For CI and unattended coding-agent runs, use `--cleanup always`. During active diagnosis, `--cleanup on-success` keeps a failing sandbox long enough to inspect it, still bounded by its TTL. The [disposable integration-test guide](/blog/run-integration-tests-disposable-postgres-database/) explains those session result and retention choices.
+For CI and unattended coding-agent runs, use `--cleanup always`. During active diagnosis, `--cleanup on-success` keeps a failing sandbox long enough to inspect it, still bounded by its TTL. The [disposable integration-test guide](/blog/run-integration-tests-disposable-postgres-database) explains those session result and retention choices.
 
 If provisioning returns `extension_not_allowed`, change the profile policy rather than bypassing it with broader task credentials. `invalid_extensions` means the requested extension is unavailable on that target, so install the appropriate PostgreSQL contrib package or choose a compatible server. `extension_setup_required` means the returned hint identified required server-level configuration, packaging, or preload setup. PGSandbox does not provision a new server per sandbox or operate a hosted PostgreSQL service; it can install supported local binaries and manage its local cluster.
 

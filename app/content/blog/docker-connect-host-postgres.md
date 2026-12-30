@@ -186,7 +186,7 @@ PGSandbox derives two URL variants for a loopback sandbox profile:
 
 Use the returned variant as a unit. Do not copy the role and database name into a new URL or replace its port with 5432.
 
-Creation tools return redacted variants for safe summaries. The [`get_connection_string` contract](/docs/mcp-tools/) also returns redacted values by default and includes credential-bearing values only when `includeCredentials: true` is requested. A non-loopback profile does not receive a `localContainer` variant because its original routable hostname is already the correct destination.
+Creation tools return redacted variants for safe summaries. The [`get_connection_string` contract](/docs/mcp) also returns redacted values by default and includes credential-bearing values only when `includeCredentials: true` is requested. A non-loopback profile does not receive a `localContainer` variant because its original routable hostname is already the correct destination.
 
 Call `run_repo_command` with the direct URL mode for a host-native migration command:
 
@@ -213,7 +213,7 @@ Call `run_repo_command` with the container variant when the database client runs
 }
 ```
 
-The [repo workflow tool contract](/docs/mcp-tools/) injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, libpq `PG*` variables, and validated URL aliases into the child process. Compose still needs to pass or interpolate the chosen variable into the application service, as the earlier YAML example does. Starting `docker compose` on the host does not make `localhost` correct inside the service container.
+The [repo workflow tool contract](/docs/mcp) injects `DATABASE_URL`, `PGSANDBOX_DATABASE_URL`, libpq `PG*` variables, and validated URL aliases into the child process. Compose still needs to pass or interpolate the chosen variable into the application service, as the earlier YAML example does. Starting `docker compose` on the host does not make `localhost` correct inside the service container.
 
 PGSandbox rejects `connectionMode: "localContainer"` for a non-loopback profile with `local_container_unavailable`; use `direct` for that profile. It also executes direct argument arrays instead of shell strings, bounds returned command output, and masks exact injected URL and password values from captured output.
 
@@ -232,7 +232,7 @@ Do not repair that mismatch by automatically exposing the managed cluster on eve
 3. Configure a deliberate external PGSandbox profile whose PostgreSQL listener, firewall, HBA rules, and data policy allow the required Docker network.
 4. Use Linux host networking only in a controlled development environment after accepting its weaker network isolation and platform differences.
 
-The [PGSandbox architecture](/docs/architecture/) keeps managed-local and external profiles explicit. A routable external profile is not automatically safer; it is a different network contract that needs its own narrow access rules.
+The [PGSandbox architecture](/docs/getting-started) keeps managed-local and external profiles explicit. A routable external profile is not automatically safer; it is a different network contract that needs its own narrow access rules.
 
 ## Do not confuse authentication with transport security
 
@@ -271,9 +271,9 @@ psql "$DATABASE_URL" -c 'select current_database(), current_user;'
 
 An exit code of zero proves that a command completed. It does not prove which schema objects or rows changed.
 
-After a Dockerized migration or seed command, use [`schema_digest` or schema snapshots](/blog/postgres-schema-snapshots-agent-migration-reviews/) to record the database shape. Use [`run_sql` with bounded results](/blog/postgres-run-sql-bounded-results/) for small data assertions. When the command is a migration, `validate_schema_change` can capture the before and after schema contract.
+After a Dockerized migration or seed command, use [`schema_digest` or schema snapshots](/blog/postgres-schema-snapshots-agent-migration-reviews) to record the database shape. Use [`run_sql` with bounded results](/blog/postgres-run-sql-bounded-results) for small data assertions. When the command is a migration, `validate_schema_change` can capture the before and after schema contract.
 
-This is the final part of a safe agent workflow. Network reachability gets the command to the sandbox. Scoped role credentials limit its authority. Evidence shows what it actually did. The [database migration testing guide](/blog/database-migration-testing-agent-pr/) shows how to turn that evidence into a reviewable PR note.
+This is the final part of a safe agent workflow. Network reachability gets the command to the sandbox. Scoped role credentials limit its authority. Evidence shows what it actually did. The [database migration testing guide](/blog/database-migration-testing-agent-pr) shows how to turn that evidence into a reviewable PR note.
 
 ## The Runner-Network-Secret-Evidence checklist
 

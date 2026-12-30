@@ -69,7 +69,7 @@ A reviewable savepoint test should answer five questions:
 
 This proof goes beyond the common three-line savepoint example. It verifies the database state machine as well as the data: a real error aborts the current transaction context, rollback restores a usable point, earlier work survives, provisional work disappears, and later work can still commit.
 
-The [PGSandbox MCP tool contract](/docs/mcp-tools/) exposes database lifecycle and bounded SQL operations. The savepoint harness itself belongs in one repository test process because all statements must use the same connection and outer transaction.
+The [PGSandbox MCP tool contract](/docs/mcp) exposes database lifecycle and bounded SQL operations. The savepoint harness itself belongs in one repository test process because all statements must use the same connection and outer transaction.
 
 ## 1. Create a deterministic savepoint test
 
@@ -220,11 +220,11 @@ pgsandbox with-database \
     python tests/postgres_savepoint_proof.py
 ```
 
-PGSandbox creates a task database and scoped login role, injects `PGSANDBOX_DATABASE_URL` and standard connection variables, supervises the child, redacts generated credentials from captured output, and applies the chosen cleanup policy. The [one-shot disposable database guide](/blog/run-integration-tests-disposable-postgres-database/) explains the complete session result and failure states.
+PGSandbox creates a task database and scoped login role, injects `PGSANDBOX_DATABASE_URL` and standard connection variables, supervises the child, redacts generated credentials from captured output, and applies the chosen cleanup policy. The [one-shot disposable database guide](/blog/run-integration-tests-disposable-postgres-database) explains the complete session result and failure states.
 
 Use `--cleanup always` for unattended CI and coding-agent runs. Use `--cleanup on-success` only when a failed database will actually be inspected. Delete the retained database explicitly after inspection and inspect the result. A short TTL records eligibility for `cleanup_expired`, not automatic deletion; after expiry, invoke that cleanup explicitly or through a user-owned scheduler, scoped to the intended profile and resources.
 
-The [PGSandbox architecture](/docs/architecture/) separates lifecycle authority from task SQL. The harness receives the sandbox role, not the administration credential that created the database.
+The [PGSandbox architecture](/docs/getting-started) separates lifecycle authority from task SQL. The harness receives the sandbox role, not the administration credential that created the database.
 
 ## 3. Prove the transaction requires recovery
 
@@ -240,7 +240,7 @@ ROLLBACK TO SAVEPOINT optional_item;
 
 Once that succeeds, the transaction is usable again. The harness proves reuse with a read and another insert before committing.
 
-The [statement timeout and cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation/) uses the same state-machine check for SQLSTATE `57014`: classify the original failure, prove `25P02` inside an explicit transaction, then recover at the intended boundary.
+The [statement timeout and cancellation guide](/blog/test-postgres-statement-timeouts-query-cancellation) uses the same state-machine check for SQLSTATE `57014`: classify the original failure, prove `25P02` inside an explicit transaction, then recover at the intended boundary.
 
 ## 4. Prove the partial rollback boundary
 
@@ -261,7 +261,7 @@ Each missing or present row proves something different:
 
 Do not stop at `SELECT 1` after rollback. Connection reuse proves recovery, but it does not prove the data boundary. Do not stop at an in-transaction query either. A separate verifier proves durability after `COMMIT`.
 
-This distinction complements the [serialization failure retry guide](/blog/test-postgres-serialization-failure-retries/). A savepoint can recover a local statement error when earlier decisions remain valid. SQLSTATE `40001` invalidates the complete transaction and requires replay from a fresh snapshot; rolling back to a savepoint is not a substitute for whole-transaction retry.
+This distinction complements the [serialization failure retry guide](/blog/test-postgres-serialization-failure-retries). A savepoint can recover a local statement error when earlier decisions remain valid. SQLSTATE `40001` invalidates the complete transaction and requires replay from a fresh snapshot; rolling back to a savepoint is not a substitute for whole-transaction retry.
 
 ## 5. Choose the right savepoint interface
 
@@ -337,7 +337,7 @@ Add successful provisional work before the forced error. Rolling back should rem
 
 ### The test uses a shared database
 
-The test intentionally creates constraints, provisional rows, and an aborted transaction. Run it in a task-scoped [database sandbox](/blog/what-is-database-sandbox/) with a scoped role, TTL, and cleanup.
+The test intentionally creates constraints, provisional rows, and an aborted transaction. Run it in a task-scoped [database sandbox](/blog/what-is-database-sandbox) with a scoped role, TTL, and cleanup.
 
 ## PR-ready savepoint proof
 
@@ -358,7 +358,7 @@ Postgres savepoint proof
 
 That result shows the transaction boundary, original error, failed state, recovery command, committed invariant, and cleanup without exposing database credentials.
 
-Install PGSandbox from the [setup guide](/docs/install/), then run the proof through your repository's real transaction abstraction.
+Install PGSandbox from the [setup guide](/docs/getting-started), then run the proof through your repository's real transaction abstraction.
 
 ## Frequently asked questions
 

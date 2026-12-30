@@ -27,7 +27,7 @@ A successful command shows that one transition worked in one database. It does n
 - the update works from every starting version you have deployed;
 - you can go back if something breaks.
 
-The earlier guide to [testing PostgreSQL extensions locally](/blog/test-postgres-extensions-locally/) covers installing and exercising an extension. Upgrade testing adds a state transition, and the transition needs evidence of its own.
+The earlier guide to [testing PostgreSQL extensions locally](/blog/test-postgres-extensions-locally) covers installing and exercising an extension. Upgrade testing adds a state transition, and the transition needs evidence of its own.
 
 ## Inspect versions and the update path first
 

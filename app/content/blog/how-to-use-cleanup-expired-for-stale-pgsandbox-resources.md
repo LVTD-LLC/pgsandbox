@@ -109,9 +109,9 @@ For one-off maintenance on shared operator machines, start narrow first (`owner`
 
 The agent workflow docs show the same pattern: list by owner first, then call `cleanup_expired` with `includeAllVersions: true` as a separate step when you need the broad view (https://pgsandbox.dev/docs/agent-workflows/).
 
-If you are deciding whether a stale resource should go through PGSandbox metadata or a human-run SQL cleanup, use the [cleanup_expired vs manual Postgres cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup/) before widening scope.
+If you are deciding whether a stale resource should go through PGSandbox metadata or a human-run SQL cleanup, use the [cleanup_expired vs manual Postgres cleanup comparison](/blog/cleanup-expired-vs-manual-postgres-cleanup) before widening scope.
 
-If multiple agents or repositories share the same profile, define an [owner and label policy for shared PGSandbox profiles](/blog/owner-label-policy-shared-pgsandbox-profiles/) before running broad cleanup. The policy is what keeps `owner` filters from becoming too wide.
+If multiple agents or repositories share the same profile, define an [owner and label policy for shared PGSandbox profiles](/blog/owner-label-policy-shared-pgsandbox-profiles) before running broad cleanup. The policy is what keeps `owner` filters from becoming too wide.
 
 ## Recommended operational patterns
 
@@ -214,15 +214,15 @@ If the cleanup response shows unfinished profile state, stop and run a scoped fo
 
 A database with no TTL cannot be selected as stale. Set TTL intentionally for routine work unless the workflow has a stronger explicit retention reason.
 
-Use the [Postgres sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) to choose a value from task runtime, review needs, and recovery margin instead of copying the same timeout into every workflow.
+Use the [Postgres sandbox TTL guide](/blog/postgres-sandbox-ttl-values) to choose a value from task runtime, review needs, and recovery margin instead of copying the same timeout into every workflow.
 
 ## Related pages you should check first
 
-- [PGSandbox MCP Tool Contract](https://pgsandbox.dev/docs/mcp-tools/) for all cleanup inputs and output fields.
-- [PGSandbox Architecture Notes](https://pgsandbox.dev/docs/architecture/) for metadata and resource lifecycle details.
-- [PGSandbox Agent Workflows](https://pgsandbox.dev/docs/agent-workflows/) for practical cleanup recipes.
+- [PGSandbox MCP Tool Contract](/docs/mcp) for all cleanup inputs and output fields.
+- [PGSandbox Architecture Notes](/docs/getting-started) for metadata and resource lifecycle details.
+- [PGSandbox Agent Workflows](/docs/mcp) for practical cleanup recipes.
 - [PostgreSQL `DROP DATABASE` reference](https://www.postgresql.org/docs/current/sql-dropdatabase.html) for owner/superuser requirements when manual fallback is unavoidable.
-- [Owner and Label Policy for Shared PGSandbox Profiles](/blog/owner-label-policy-shared-pgsandbox-profiles/) for cleanup-safe owner and label taxonomy.
+- [Owner and Label Policy for Shared PGSandbox Profiles](/blog/owner-label-policy-shared-pgsandbox-profiles) for cleanup-safe owner and label taxonomy.
 
 ## FAQ
 

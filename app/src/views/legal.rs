@@ -196,7 +196,7 @@ pub fn privacy(turnstile: bool, alerts: bool) -> Markup {
                 }
                 "Your light or dark theme choice is saved in your browser's local storage."
                 @if cfg!(feature = "posthog") || cfg!(feature = "sentry-replay") {
-                    " Analytics and monitoring store an anonymous identifier in your browser."
+                    " Analytics and monitoring also keep an identifier there."
                 }
                 " We do not use advertising cookies."
             }

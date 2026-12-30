@@ -37,7 +37,7 @@ Postgres statement-timeout testing becomes confusing when one test has several d
 
 PostgreSQL's current [`statement_timeout` reference](https://www.postgresql.org/docs/current/runtime-config-client.html#GUC-STATEMENT-TIMEOUT) says the server measures the timeout from command arrival until command completion. Zero disables it. In the simple-query protocol, PostgreSQL 13 and newer apply the budget separately to each statement in a multi-statement message; older versions usually applied it to the whole query string.
 
-`lock_timeout` is narrower. It applies only while PostgreSQL is trying to acquire a lock, and it uses SQLSTATE `55P03` (`lock_not_available`). A statement can spend time scanning, sorting, executing a function, or waiting for a lock, so `statement_timeout` can end work that has nothing to do with lock acquisition. The [deadlock and lock-timeout testing guide](/blog/test-postgres-deadlocks-lock-timeouts/) covers that separate branch.
+`lock_timeout` is narrower. It applies only while PostgreSQL is trying to acquire a lock, and it uses SQLSTATE `55P03` (`lock_not_available`). A statement can spend time scanning, sorting, executing a function, or waiting for a lock, so `statement_timeout` can end work that has nothing to do with lock acquisition. The [deadlock and lock-timeout testing guide](/blog/test-postgres-deadlocks-lock-timeouts) covers that separate branch.
 
 The outer process deadline is intentionally larger than either database budget. It catches a broken harness, driver hang, or cancellation request that did not take effect. If the outer deadline fires first, the test has not proved PostgreSQL statement cancellation.
 
@@ -336,9 +336,9 @@ pgsandbox with-database \
     python tests/postgres_cancellation_proof.py
 ```
 
-Install and configure PGSandbox first with the [setup guide](/docs/install/). The example selects PostgreSQL 18; use another installed major or an approved profile when that matches the application's support matrix.
+Install and configure PGSandbox first with the [setup guide](/docs/getting-started). The example selects PostgreSQL 18; use another installed major or an approved profile when that matches the application's support matrix.
 
-PGSandbox creates the database and scoped login role, injects `PGSANDBOX_DATABASE_URL`, supervises the child, captures bounded credential-redacted output, and applies the selected cleanup policy. The [MCP tool contract](/docs/mcp-tools/) and [architecture guide](/docs/architecture/) explain the separation between lifecycle authority and the role used by repository code.
+PGSandbox creates the database and scoped login role, injects `PGSANDBOX_DATABASE_URL`, supervises the child, captures bounded credential-redacted output, and applies the selected cleanup policy. The [MCP tool contract](/docs/mcp) and [architecture guide](/docs/getting-started) explain the separation between lifecycle authority and the role used by repository code.
 
 The control boundaries stay explicit:
 
@@ -347,7 +347,7 @@ The control boundaries stay explicit:
 - PostgreSQL owns statement execution, cancel processing, SQLSTATE, and transaction state.
 - The outer 30-second deadline owns the "test itself is stuck" failure.
 
-Use `--cleanup always` in CI and unattended agent work, and inspect the cleanup result rather than only the child exit code. Use `--cleanup on-success` only during active debugging, then explicitly delete the retained sandbox by its safe ID in the same profile and inspect that result. TTL records eligibility for `cleanup_expired`, not automatic deletion. After expiry, call expired cleanup explicitly or through an existing user-owned scheduler, scoped to the intended resources. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values/) explains expiry; the [pool proof closeout](/blog/test-postgres-connection-pool-failures/#4-run-the-proof-in-a-disposable-database) shows the session fields and explicit deletion step.
+Use `--cleanup always` in CI and unattended agent work, and inspect the cleanup result rather than only the child exit code. Use `--cleanup on-success` only during active debugging, then explicitly delete the retained sandbox by its safe ID in the same profile and inspect that result. TTL records eligibility for `cleanup_expired`, not automatic deletion. After expiry, call expired cleanup explicitly or through an existing user-owned scheduler, scoped to the intended resources. The [sandbox TTL guide](/blog/postgres-sandbox-ttl-values) explains expiry; the [pool proof closeout](/blog/test-postgres-connection-pool-failures#4-run-the-proof-in-a-disposable-database) shows the session fields and explicit deletion step.
 
 Do not print either injected database URL. The child output above contains only control names, timeout values, SQLSTATEs, and boolean recovery assertions. Use the PGSandbox session result for a safe database identifier and cleanup status.
 
@@ -430,7 +430,7 @@ For a fast query, use a deterministic server-side blocker or `pg_sleep` in a dis
 
 The canceled statement ran inside an explicit transaction. Roll back before connection reuse. If a pool owns the connection, verify its release path performs that rollback or discards the connection.
 
-The [Postgres MCP error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents/) follows the same rule: classify the stable database condition, preserve the failing layer, and choose remediation from the operation context.
+The [Postgres MCP error-handling guide](/blog/postgres-mcp-server-error-handling-coding-agents) follows the same rule: classify the stable database condition, preserve the failing layer, and choose remediation from the operation context.
 
 PGSandbox's current [MCP error normalization](https://github.com/LVTD-LLC/pgsandbox-mcp/blob/8abd97b9256de73665fbd9e9612f24d57a454677/rust-src/mcp.rs#L1596-L1600) maps SQLSTATE `57014` to the envelope code `statement_timeout`. PostgreSQL also uses `57014` for explicit client cancellation, so that envelope code cannot prove the origin by itself. Use a continuously owned driver connection and the controlled trigger path in this guide when provenance matters; separate `run_sql` calls do not preserve that live session.
 
@@ -445,7 +445,7 @@ The harness exercised a different concurrency branch:
 | `40001` | `serialization_failure` | Whole-transaction replay from a fresh snapshot |
 | `57014` | `query_canceled` | Statement timeout or cancel provenance plus recovery |
 
-Use the [serialization retry guide](/blog/test-postgres-serialization-failure-retries/) for `40001`. Do not collapse all four codes into one generic retry branch.
+Use the [serialization retry guide](/blog/test-postgres-serialization-failure-retries) for `40001`. Do not collapse all four codes into one generic retry branch.
 
 ### Only the outer process timeout fires
 

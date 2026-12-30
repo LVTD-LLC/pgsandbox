@@ -79,7 +79,7 @@ The useful distinction is that every failure surface remains independently revie
 
 ## 1. Inspect the installed partition hierarchy
 
-Apply the repository's real migration first. Recreating similar DDL inside a test proves the example, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr/) covers applying the actual upgrade path before collecting schema and behavior evidence.
+Apply the repository's real migration first. Recreating similar DDL inside a test proves the example, not the migration under review. The [database migration testing workflow](/blog/database-migration-testing-agent-pr) covers applying the actual upgrade path before collecting schema and behavior evidence.
 
 Use `pg_partition_tree()` for the hierarchy and `pg_get_partkeydef()` for the parent key:
 
@@ -520,7 +520,7 @@ With PGSandbox MCP, the workflow is:
 4. Collect bounded schema, routing, plan, and final-state evidence.
 5. Call `delete_database` in a `finally` path; retain a failed sandbox only for intentional inspection, then explicitly delete it. TTL marks eligibility for `cleanup_expired`, not automatic deletion; after expiry, invoke that cleanup explicitly or through a user-owned scheduler, scoped to the intended profile and resources, and inspect its result.
 
-The [MCP tool contract](/docs/mcp-tools/) separates lifecycle authority from SQL executed by the scoped sandbox role. For a repository test command, the [disposable integration-test workflow](/blog/run-integration-tests-disposable-postgres-database/) shows the one-shot alternative:
+The [MCP tool contract](/docs/mcp) separates lifecycle authority from SQL executed by the scoped sandbox role. For a repository test command, the [disposable integration-test workflow](/blog/run-integration-tests-disposable-postgres-database) shows the one-shot alternative:
 
 ```bash
 pgsandbox with-database \
@@ -534,7 +534,7 @@ pgsandbox with-database \
 
 The child process receives a database URL while PGSandbox returns a credential-free result envelope. Keep the URL out of logs, screenshots, PR descriptions, and test artifacts. Report the safe database ID, selected PostgreSQL version, test status, and cleanup outcome instead.
 
-For agent-authored migrations, pair the behavior test with a [schema snapshot and compact diff](/blog/postgres-schema-snapshots-agent-migration-reviews/). The snapshot proves which partitioned objects changed; the harness proves their routing and planner behavior.
+For agent-authored migrations, pair the behavior test with a [schema snapshot and compact diff](/blog/postgres-schema-snapshots-agent-migration-reviews). The snapshot proves which partitioned objects changed; the harness proves their routing and planner behavior.
 
 ## PR-ready partition proof
 
@@ -554,7 +554,7 @@ PostgreSQL partition proof
 
 Keep full JSON plans in CI artifacts only when a failure needs diagnosis. The review summary should record stable facts: installed key, leaf set, routed tables, executed relations, SQLSTATE where relevant, exact final rows, and cleanup status.
 
-The [bounded SQL workflow](/blog/postgres-run-sql-bounded-results/) is useful for compact catalog and row evidence. If a query-plan regression is the focus, use the companion [PostgreSQL EXPLAIN review guide](/blog/postgres-explain-plan-agent-sql/) to distinguish plan eligibility from brittle performance expectations.
+The [bounded SQL workflow](/blog/postgres-run-sql-bounded-results) is useful for compact catalog and row evidence. If a query-plan regression is the focus, use the companion [PostgreSQL EXPLAIN review guide](/blog/postgres-explain-plan-agent-sql) to distinguish plan eligibility from brittle performance expectations.
 
 ## Common partition-testing mistakes
 

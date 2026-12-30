@@ -122,7 +122,7 @@ Template exists; use a new version name
 
 When a migration, fixture, extension or PostgreSQL major version changes, build a new template such as `orders-v2`. One approach is to derive the name from a hash of the migration files, so CI builds a new template only when they change.
 
-If you want to verify the migrations themselves, keep a job that replays them on an empty server. The [migration testing guide](/blog/database-migration-testing-agent-pr/) covers that check.
+If you want to verify the migrations themselves, keep a job that replays them on an empty server. The [migration testing guide](/blog/database-migration-testing-agent-pr) covers that check.
 
 ## Isolation and permissions
 
@@ -180,7 +180,7 @@ The beta has firm limits: 3 live databases and 5 stored templates per account, 1
 
 They do not compete for every job. A common split is to keep Testcontainers for the suites that start several services, and move Postgres-only integration tests to template copies so they skip Docker and migration replay. Both hand the test process a connection string, so the test code changes little. Often only the fixture that produces the URL changes.
 
-For a step-by-step version of the PGSandbox side, see [running integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database/). If you want to avoid a server process entirely, the [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests/) compares in-process options.
+For a step-by-step version of the PGSandbox side, see [running integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database). If you want to avoid a server process entirely, the [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests) compares in-process options.
 
 ## FAQ
 
