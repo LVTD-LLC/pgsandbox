@@ -116,7 +116,7 @@ The [system information functions](https://www.postgresql.org/docs/current/funct
 
 ## How PGSandbox gives an agent or test a role
 
-[PGSandbox](/docs/welcome) takes the disposable-identity row of the table above and adds a cluster boundary. Each run gets its own PostgreSQL cluster, copied from a template you build once. Inside that cluster, your code connects as a non-superuser login role called `sandbox`, which owns the `postgres` database.
+[PGSandbox](/docs) takes the disposable-identity row of the table above and adds a cluster boundary. Each run gets its own PostgreSQL cluster, copied from a template you build once. Inside that cluster, your code connects as a non-superuser login role called `sandbox`, which owns the `postgres` database.
 
 The open-source [runner](https://github.com/LVTD-LLC/pgsandbox) is a single script. The flow looks like this:
 

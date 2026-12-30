@@ -1,7 +1,7 @@
 +++
 title = "Ephemeral Databases and Database Sandboxes in Postgres"
 slug = "what-is-database-sandbox"
-description = "What an ephemeral database is, five ways to get one in Postgres, two short scripts that create and delete one, and what a dropped database leaves behind."
+description = "What an ephemeral database is, five sandbox patterns for Postgres, two short scripts that create and delete one, and what a dropped database leaves behind."
 author = "PGSandbox Team"
 date = "2026-07-01"
 draft = false
@@ -122,7 +122,7 @@ Some database drivers do not accept a socket directory in the `host` part of a U
 
 | The test left | Result of `dropdb --force` | What to do |
 | --- | --- | --- |
-| An open connection | Dropped, and the connection is closed. Without `--force` it fails. | Keep `--force` |
+| An open connection | Dropped, and the connection is closed, if your login may end that session. Without `--force` it fails. | Keep `--force`, and use the same login for the test |
 | A role made with `CREATE ROLE` | Dropped, but the role and its settings stay | Drop the role too, or use a temporary server |
 | A prepared transaction | Refused | `ROLLBACK PREPARED` in that database first |
 | A replication slot in use | Refused | Stop the client that reads it |
@@ -145,7 +145,9 @@ WHERE datname ~ '^tmp_[0-9]+_[0-9]+$'
 \gexec
 ```
 
-It drops every database whose name looks like `tmp_1798596343_12` and is over a day old, so check that nothing else on that server uses such names. In our test it dropped the old one and kept a new one and a database called `tmp_keep`.
+For a leftover temporary server, run `ps -ef | grep '[p]ostgres -D'` to find its data directory. Then run `pg_ctl -D <that directory> -m immediate stop` and delete the temporary directory that holds it.
+
+The query drops every database whose name looks like `tmp_1798596343_12` and is over a day old, so check that nothing else on that server uses such names. In our test the query dropped the old one and kept a new one and a database called `tmp_keep`.
 
 ## What decides the right pattern
 
