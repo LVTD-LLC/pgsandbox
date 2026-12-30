@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-30
+
+- Keep words whole in blog, docs and legal tables on phones; a table that is too wide scrolls inside its own box.
+- Say on the privacy page which short-lived cookies we set besides the session cookie: for an invitation, email confirmation, a sign-in code and connecting an app.
+
 ## 2026-12-29
 
 - Rewrite the database branching post as a tested guide: what a new branch contains on five providers, five pairs of migrations run together in both orders, PostgreSQL 18's `file_copy_method = clone`, and a script that keeps one local database per Git branch. Link it from three related posts.

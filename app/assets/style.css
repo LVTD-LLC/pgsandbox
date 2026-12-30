@@ -318,6 +318,11 @@ legend { padding: 0; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
 .prose table { width: 100%; border-collapse: collapse; font-size: .9em; }
 .prose th, .prose td { padding: 11px 12px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
 .prose th { background: var(--bg-soft); font-weight: 600; }
+/* Whole words in cells: a table too wide for a phone scrolls in its own box. */
+@media (max-width: 640px) {
+  .prose table { display: block; overflow-x: auto; }
+  .prose th, .prose td { overflow-wrap: break-word; }
+}
 .prose hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
 
 /* Documentation */

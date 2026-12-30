@@ -10,7 +10,7 @@ pub const COMPANY: &str = "LVTD, LLC";
 pub const CONTACT_EMAIL: &str = "rasul@pgsandbox.dev";
 
 /// Change whenever the substance of either page changes.
-pub const UPDATED: &str = "2026-12-29";
+pub const UPDATED: &str = "2026-12-30";
 /// Public legal pages, listed in the sitemap and IndexNow.
 pub const PAGES: &[(&str, &str, &str)] = &[
     (
@@ -184,8 +184,13 @@ pub fn privacy(turnstile: bool, alerts: bool) -> Markup {
             }
             h2 { "Cookies and local storage" }
             p {
-                @if cfg!(feature = "social-login") { "We use essential cookies for your session and for the few minutes a " (providers()) " sign-in is in progress. " }
-                @else if cfg!(feature = "auth") { "We use one essential session cookie. " } @else { "We set no cookies of our own. " }
+                @if cfg!(feature = "auth") {
+                    "We use essential cookies only. One keeps you signed in. Others last up to a day and carry you through a step you started: "
+                    "opening an invitation, confirming your email, entering a sign-in code"
+                    @if cfg!(feature = "social-login") { ", signing in with " (providers()) }
+                    @if cfg!(feature = "mcp") { ", connecting an app" }
+                    ". "
+                } @else { "We set no cookies of our own. " }
                 "Your light or dark theme choice is saved in your browser's local storage."
                 @if cfg!(feature = "posthog") || cfg!(feature = "sentry-replay") {
                     " Analytics and monitoring store an anonymous identifier in your browser."
