@@ -171,7 +171,7 @@ An agent also makes mistakes faster than a person and is less likely to notice t
 - The database has an expiry, so a stalled run does not leave it behind.
 - Only synthetic data goes in.
 
-A prompt that tells an agent to be careful is useful. It is not a permission boundary. For the generated-SQL case specifically, see [how to create a Postgres test database for agent-generated SQL](/blog/how-to-create-postgres-test-database-agent-sql), and for reviewing database tooling you give agents, the [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist).
+A prompt that tells an agent to be careful is useful. It is not a permission boundary. To give an agent the same limits your application has, see [how to create a Postgres test database that matches production](/blog/how-to-create-postgres-test-database-agent-sql), and for reviewing database tooling you give agents, the [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist).
 
 ## How PGSandbox fits
 
