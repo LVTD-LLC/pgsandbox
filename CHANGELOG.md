@@ -2,7 +2,7 @@
 
 ## 2026-12-31
 
-- Rewrite the Postgres test database post as a tested guide: set up the login, locale and settings to match production, compare the two databases with one query, and stop a reset that points at the wrong database. Link it from three related posts.
+- Rewrite the Postgres test database post as a tested guide: set up the login, locale and settings to match production, compare the two databases with one query, and stop a reset that points at the wrong database. Link it from three related posts. Correct the number of differences in its description.
 
 ## 2026-12-30
 

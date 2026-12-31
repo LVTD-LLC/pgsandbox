@@ -1,7 +1,7 @@
 +++
 title = "Create a Postgres Test Database That Matches Production"
 slug = "how-to-create-postgres-test-database-agent-sql"
-description = "Create a Postgres test database with production's login, locale and settings. Four bugs that a plain createdb hides, a query to compare two databases, and a safe reset."
+description = "Create a Postgres test database with production's login, locale and settings. Five differences a plain createdb hides, a query to compare two databases, and a safe reset."
 author = "PGSandbox Team"
 date = "2026-07-02"
 draft = false
