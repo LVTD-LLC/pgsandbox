@@ -1,230 +1,238 @@
 +++
-title = "How to Create a Postgres Test Database for Agent SQL"
+title = "Create a Postgres Test Database That Matches Production"
 slug = "how-to-create-postgres-test-database-agent-sql"
-description = "Create a task-scoped Postgres test database when a coding agent needs to run generated SQL against real schema without touching shared development or production state."
+description = "Create a Postgres test database with production's login, locale and settings. Four bugs that a plain createdb hides, a query to compare two databases, and a safe reset."
 author = "PGSandbox Team"
 date = "2026-07-02"
 draft = false
 +++
-> **Written for an earlier PGSandbox.** This guide uses the old PGSandbox MCP server and CLI. Those commands are no longer available. The PostgreSQL techniques still apply. To run them on a fresh database today, use the [current MCP tools](/docs/mcp) or the open-source [command-line runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md).
+To create a Postgres test database, run `createdb shop_test` and load your schema into it. That works, but the result can differ from production in ways that let broken code pass. The usual causes are the login your tests use, the sort order and the time zone.
 
-When the database must wrap a repository test process rather than a sequence of MCP calls, use the [one-shot disposable Postgres integration-test workflow](/blog/run-integration-tests-disposable-postgres-database). It covers injected connection variables, child exit semantics, cleanup policies, structured results, and suite partitioning.
+This guide creates a test database that matches production on those points, then compares the two with one query. You need `psql` and a development server where you may create roles and databases.
 
-To create a Postgres test database for agent-generated SQL, create a fresh database for the task, run migrations or load a known source state, give the agent a scoped database role, execute generated SQL only inside that database, capture the result, and delete the database when the task is done.
+*Published July 2, 2026. Rewritten December 31, 2026. Tested on PostgreSQL 17.12 and 18.7.*
 
-That is different from handing an agent the same `DATABASE_URL` a human developer uses all week.
+## The quick version, and what it hides
 
-Framework test runners already understand this boundary: database-backed tests should run against isolated test databases instead of the real production database. The same rule should apply when the "test runner" is a coding agent generating migrations, seed scripts, or SQL fixes.
+This is what most setups come down to:
 
-The useful pattern is a short-lived proof harness:
+```bash
+createdb quick_test
+psql -d quick_test -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql
+```
 
-1. Create one Postgres database for one agent task.
-2. Apply the schema the task needs.
-3. Seed only the rows needed to prove the change.
-4. Run the agent-generated SQL against a scoped role.
-5. Inspect the result and schema diff.
-6. Clean up the database and role.
+If your schema has `GRANT` lines, the logins they name must exist first.
 
-PGSandbox exists to make that loop explicit for MCP clients. Agent SQL needs a database lifecycle with authority, state, output, and cleanup boundaries, not just a convenient connection string.
+The [official Docker image](https://hub.docker.com/_/postgres) gets you to the same place: the user you name in `POSTGRES_USER` is created as a superuser.
 
-## When an agent needs a Postgres test database
+We loaded one small schema into a database made this way, and into one set up like a production database. Then we ran the same queries on both:
 
-Use a dedicated Postgres test database when the agent's work depends on real database behavior.
-
-Good cases include:
-
-- Testing a generated migration against the current schema.
-- Checking an ORM query against real indexes, constraints, and column types.
-- Reproducing a bug that depends on several related tables.
-- Validating seed scripts or data backfills before a human reviews the patch.
-- Letting the agent explore a destructive SQL change away from shared state.
-
-Do not create a database for every question. If the task is only reading model definitions or explaining a query plan, source files and schema docs may be enough. A test database is worth the setup when execution changes the answer.
-
-The important difference is that agent-generated SQL is not just text. Once an MCP server exposes a `run_sql`-style tool, the model has an operational path into state. The [Postgres MCP server safety checklist](/blog/postgres-mcp-server-safety-checklist) covers that broader access review. This guide focuses on the test database itself.
-
-## Step 1: choose the smallest useful state
-
-Start by deciding what database state proves the task.
-
-Use the smallest state that can expose the failure or validate the change:
-
-| State | Use it when | Avoid it when |
+| Query | Quick database, as superuser | Matched database, as the app's login |
 | --- | --- | --- |
-| Blank database plus migrations | The task is schema, migration, or table-creation work | The bug depends on existing rows |
-| Small fixture seed | The query needs representative relationships | The fixture would hide production-shaped edge cases |
-| Schema-only clone | The agent needs real object names, constraints, indexes, or extensions | Row-level behavior matters |
-| Masked or reduced clone | The bug depends on realistic data shape | Sensitive rows cannot be safely copied |
-| Local template sandbox | The same sanitized seed state should be reused across agent tasks | You need live production-shaped data or server-native copy speed |
+| Read a table whose migration forgot the `GRANT` | Works | `permission denied for table refunds` |
+| List tenant 1's customers | Also returns tenant 2's | Tenant 1 only |
+| Find `ÉMILE@example.com` with `lower(email)` | No rows | Found |
+| Sort names | `Bob Mallory alice zoe Émile` | `alice Bob Émile zoe` |
+| Count sign-ups per day | 1 and 4 | 2 and 2 |
 
-A blank database is safest, but it is not always honest. A generated SQL query can pass against three clean rows and still fail against nullable legacy data, partial indexes, or enum values that only exist in a long-lived database.
+The first two are the serious ones. A test suite that connects as a superuser cannot notice a missing grant or a broken row-level security policy, because [superusers skip both checks](https://www.postgresql.org/docs/current/ddl-rowsecurity.html).
 
-The practical decision is the data shape. If you choose that poorly, the agent can produce a false proof even though every command appears to succeed. For repeatable seeded states, use the [Postgres template database vs task sandbox](/blog/postgres-template-database-vs-task-sandbox) guide to decide whether the state belongs in a native Postgres template, a PGSandbox local template artifact, or a one-off sandbox.
+The next two come from the locale. `createdb` copies the development server's own locale, and ours was `C`, which sorts by character code and only lowercases plain English letters. Yours may be `en_US.UTF-8`, the Docker image's default, and then these two rows can match production.
 
-## Step 2: create the database with lifecycle authority
+The last row comes from the time zone, which decides where one day ends. It counts five customers on the left and four on the right, because the left side includes the other tenant.
 
-PostgreSQL's `CREATE DATABASE` command creates a new database, and the official docs note that the executing role must be a superuser or have the special `CREATEDB` privilege (https://www.postgresql.org/docs/current/sql-createdatabase.html). That is lifecycle authority. It should not be the same authority the agent uses for task SQL.
+## Step 1: look at production
 
-The safer shape is:
+In `psql`, connected to production, run `\l shop` with your database's name. Note the encoding, the locale provider, and the collate, ctype and locale columns.
 
-1. A controlled admin connection creates the database.
-2. The workflow creates or selects a task role for the new database.
-3. The agent receives only the task database connection.
-4. Cleanup uses metadata to delete only resources created by the workflow.
+Then ask which login the application uses, and whether it owns its tables. Many small applications use one login for everything. If yours does, use one login in the test database too. The aim is to match production, not to improve on it.
 
-With plain `psql`, that can look like this:
+## Step 2: create the logins and the database
 
-```sql
-CREATE DATABASE agent_task_20260702;
-CREATE ROLE agent_task_20260702 LOGIN PASSWORD 'replace-with-generated-secret';
-GRANT CONNECT ON DATABASE agent_task_20260702 TO agent_task_20260702;
+This example has two logins. `shop_owner` runs migrations and owns the tables. `shop_app` is what the application uses.
+
+```bash
+createuser --pwprompt shop_owner
+createuser --pwprompt shop_app
+
+createdb --owner shop_owner --template template0 --encoding UTF8 \
+  --locale-provider icu --icu-locale en-US --locale C.UTF-8 shop_test
 ```
 
-Then connect to the new database and grant only what the task needs:
+Run these as an administrator of the development server. Replace the encoding and locale with the values from step 1:
 
-```sql
-GRANT USAGE, CREATE ON SCHEMA public TO agent_task_20260702;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO agent_task_20260702;
+- **ICU locale**, as above: `--locale-provider icu --icu-locale en-US`. Needs PostgreSQL 15 or newer.
+- **Operating system locale**: `--locale en_US.UTF-8`, with no provider option. The server's operating system must have that locale installed.
+
+`--template template0` is there because PostgreSQL only lets you [choose a different locale](https://www.postgresql.org/docs/current/app-createdb.html) when it copies the clean template.
+
+`--pwprompt` asks you to choose a password for each login. If you must connect as `postgres` to get administrator rights, add `-U postgres`, or run these commands with `sudo -u postgres` on Debian and Ubuntu.
+
+## Step 3: add extensions and settings
+
+Do this part as an administrator as well:
+
+```bash
+psql -d shop_test -v ON_ERROR_STOP=1 <<'SQL'
+CREATE EXTENSION citext;
+ALTER DATABASE shop_test SET timezone = 'America/New_York';
+ALTER ROLE shop_app IN DATABASE shop_test SET statement_timeout = '5s';
+SQL
 ```
 
-Those statements are intentionally generic. In a real workflow, generate the names and password, avoid logging the password, and store enough metadata to know who owns the test database and when it expires.
+Copy the values from production. The two `SET` lines are easy to miss, because a schema dump leaves them out. `pg_dump --schema-only` printed neither of ours. With `--create` added, it printed both, along with the locale. This is part of the output:
 
-PGSandbox handles that lifecycle through its [MCP tool contract](/docs/mcp): `create_database` creates an isolated database and login role, returns scoped connection details, and records metadata for later listing and cleanup. The [architecture docs](/docs/getting-started) describe the resource model behind that boundary.
+```text
+CREATE DATABASE shop_test WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_PROVIDER = icu LOCALE = 'C.UTF-8' ICU_LOCALE = 'en-US';
+ALTER DATABASE shop_test SET "TimeZone" TO 'America/New_York';
+ALTER ROLE shop_app IN DATABASE shop_test SET statement_timeout TO '5s';
+```
 
-## Step 3: apply migrations before SQL validation
+So `pg_dump --schema-only --create shop | grep -E '^(CREATE|ALTER) (DATABASE|ROLE)'` is a quick way to read the settings from production without copying any rows. Use a login that can read every table, and a `pg_dump` at least as new as the server.
 
-A test database is only useful if it matches the schema the generated SQL expects.
+The dump leaves out settings made for a login across all databases, and those from `postgresql.conf` or a hosting provider's control panel. The comparison in step 5 shows the final value of each setting it lists, wherever it was set.
 
-For application work, run the same migration command a human would run in a disposable environment. A useful baseline is to create the test database, run migrations to install schema and initial data, run checks or validation queries, and destroy the database when the proof is complete.
+## Step 4: load the schema as the owner
 
-For a PGSandbox-backed MCP client, the workflow can be:
+```bash
+psql -h localhost -U shop_owner -d shop_test -v ON_ERROR_STOP=1 -f schema.sql -f seed.sql
+```
 
-1. Create a sandbox database.
-2. Run the project migration command against that sandbox.
-3. Capture a schema digest before and after the command.
-4. Return a compact diff to the agent.
+Load it as `shop_owner`, not as an administrator, so that the tables have the same owner as in production. If you use a migration tool, give it this login.
 
-That last piece is the agent-specific improvement. A human can inspect a migration file and a test result. An agent benefits from structured feedback: what changed, which command ran, what stderr said, and whether the schema now matches the expected state.
+`schema.sql` stands for your own schema, including the `GRANT` lines that give `shop_app` access to each table. Keep `seed.sql` small and made up. [Generating realistic test data](/blog/generate-test-data-postgres) has a script to start from.
 
-PGSandbox's repo workflow tools are built around this. The `prepare_repo_workflow` and migration validation flow can infer or store a project command in `.pgsandbox/project.json`, then run bounded commands against the selected sandbox. That keeps the proof tied to a real database without turning the shared development database into the agent's workbench.
+Then point the test suite at the application's login. Use the owner only if production does:
 
-## Step 4: seed only what proves the task
+```bash
+export DATABASE_URL='postgresql://shop_app:PASSWORD@localhost/shop_test'
+```
 
-Seed data should be small, named, and relevant.
+Otherwise the owner is not a safe substitute. In our test `shop_owner` read all five customers, both tenants included, because table owners also skip row-level security unless you set `FORCE ROW LEVEL SECURITY`.
 
-A good agent test database does not need every row. It needs the rows that make the SQL answer meaningful. For example:
+## Step 5: compare it with production
 
-- One user with no related records.
-- One user with several related records.
-- One soft-deleted row if the query filters deleted state.
-- One row that violates the naive assumption the agent might make.
+Save this as `compare.sql`. It reads the catalogs and settings, and changes nothing:
 
-If a production-shaped bug really needs realistic data, use a masked source or a reduced clone. PostgreSQL's `pg_dump` utility exports a single database and its docs say it makes consistent backups even while the database is being used concurrently (https://www.postgresql.org/docs/current/app-pgdump.html). PostgreSQL's `pg_restore` docs describe restoring archives created by `pg_dump` and selectively restoring or reordering archive items (https://www.postgresql.org/docs/current/app-pgrestore.html).
+```sql
+SELECT 'server version' AS item, current_setting('server_version') AS value
+UNION ALL
+SELECT 'encoding', pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()
+UNION ALL
+SELECT 'locale: ' || key, value
+FROM pg_database d, jsonb_each_text(to_jsonb(d))
+WHERE d.datname = current_database()
+  AND key IN ('datlocprovider', 'datcollate', 'datctype', 'datlocale', 'daticulocale',
+    'datcollversion')
+UNION ALL
+SELECT 'setting: ' || name, setting FROM pg_settings
+WHERE name IN ('TimeZone', 'DateStyle', 'search_path', 'statement_timeout', 'lock_timeout',
+  'idle_in_transaction_session_timeout', 'default_transaction_isolation', 'row_security',
+  'shared_preload_libraries', 'max_prepared_transactions')
+UNION ALL
+SELECT 'extension: ' || extname, extversion FROM pg_extension
+UNION ALL
+SELECT 'login: ' || key, value
+FROM pg_roles r, jsonb_each_text(to_jsonb(r))
+WHERE r.rolname = current_user
+  AND key IN ('rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole')
+UNION ALL
+SELECT 'login: tables owned', count(*)::text
+FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
+WHERE r.rolname = current_user AND c.relkind IN ('r', 'p')
+UNION ALL
+SELECT 'login: member of', coalesce(string_agg(r.rolname, ', ' ORDER BY r.rolname), 'none')
+FROM pg_roles r
+WHERE r.rolname <> current_user AND pg_has_role(current_user, r.oid, 'MEMBER')
+  AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+ORDER BY 1;
+```
 
-That makes dump-and-restore a practical clone path, but it does not make every source safe. If rows are sensitive, the agent should not see them just because a test database is temporary.
+Add any other setting your code depends on to the list of names. Then run it on both databases with the application's login. `PRODUCTION_URL` is the application's own connection string for production:
 
-When realistic state matters, follow the [Postgres clone database sandbox guide](/blog/how-to-clone-postgres-database-sandbox): read from the source, restore into a newly created sandbox, omit ownership and privilege restoration where possible, and run task SQL only against the destination.
+```bash
+psql "$PRODUCTION_URL" -XAt -F' | ' -f compare.sql > production.txt
+psql "$DATABASE_URL" -XAt -F' | ' -f compare.sql > test.txt
+diff production.txt test.txt
+```
 
-## Step 5: run generated SQL with bounded output
+No output means they match on everything the query checks. Here is part of what we got for the quick database (`<`) against the matched one (`>`):
 
-Once the database exists, treat SQL execution as a controlled experiment.
+```text
+< locale: datcollate | C
+> locale: datcollate | C.UTF-8
+< locale: datlocprovider | c
+> locale: datlocprovider | i
+< login: rolsuper | true
+> login: rolsuper | false
+< setting: TimeZone | UTC
+> setting: TimeZone | America/New_York
+< setting: statement_timeout | 0
+> setting: statement_timeout | 5000
+```
 
-Before the agent runs generated SQL, decide:
+Three things to know when you read it:
 
-1. Which database is the target?
-2. Which role is executing?
-3. Is the SQL allowed to write?
-4. How many rows can come back?
-5. What result proves success?
+- `datlocprovider` is `c` for the operating system's locale, `i` for ICU and `b` for PostgreSQL's own.
+- Some settings, such as `shared_preload_libraries`, are hidden from ordinary logins. That line is missing for both databases if you use the same kind of login.
+- Two servers can show the same locale name and still sort differently, if they ship different versions of it. On PostgreSQL 15 and newer, compare the `datcollversion` lines.
 
-The row limit matters. A generated `SELECT *` against a realistic table can dump far more context than the agent needs. Bounded output is both a safety control and a usability control: the model gets the signal it needs without turning the database into a transcript export.
+Not every difference needs fixing. A shorter timeout in tests may be deliberate. The point is to know.
 
-When the generated SQL is more than a trivial lookup, inspect the [Postgres EXPLAIN plan for agent SQL review](/blog/postgres-explain-plan-agent-sql) before you run it. The plan gives the reviewer a pre-execution check on relation names, node types, row estimates, and whether the agent's query is narrower than a broad table scan.
+## Step 6: make resets safe
 
-PGSandbox's `run_sql` tool executes through the sandbox role and returns bounded results. For agent work, that is a better default than exposing a general admin SQL shell. The agent can still write a bad query. It gets a smaller place to be wrong and a smaller result envelope to reason over. The [bounded `run_sql` workflow](/blog/postgres-run-sql-bounded-results) covers readonly mode, `rowLimit`, typed result sets, and PR-ready result summaries in more detail.
+Sooner or later a reset script runs against the wrong database. Put a check in front of anything that deletes data. Save this as `guard.sql`:
 
-For migrations and generated SQL patches, a useful proof record includes:
+```sql
+DO $$
+BEGIN
+  IF current_database() NOT LIKE '%\_test' THEN
+    RAISE EXCEPTION 'refusing to reset %: its name does not end in _test', current_database();
+  END IF;
+END $$;
+```
 
-- The sandbox database id or name.
-- The command or SQL that ran.
-- A bounded stdout/stderr or result set.
-- The before/after schema objects when schema changed.
-- Any errors in structured form.
-- Whether cleanup succeeded.
+Run it in the same `psql` command as the reset. Connect as `shop_owner`, because `shop_app` has no right to `TRUNCATE`:
 
-For a migration-specific version of that proof record, see [database migration testing before agent PRs](/blog/database-migration-testing-agent-pr). It focuses on running the repo migration command, capturing schema diffs, seeding risky data cases, and turning the result into a reviewable PR note.
+```bash
+psql -h localhost -U shop_owner -d shop_test -X -v ON_ERROR_STOP=1 -f guard.sql -f reset.sql
+```
 
-That record is what a human reviewer can trust. "The agent said it tested it" is not enough.
+On a database called `postgres`, ours stopped with `refusing to reset postgres` and exit code 3, before the next command ran. Without `ON_ERROR_STOP=1`, `psql` would carry on to the reset.
 
-## Step 6: delete the database and role
+What belongs in `reset.sql` depends on your tests. We [timed four ways to reset a database](/blog/reset-postgres-database-between-tests). For many copies of the same starting state, make a [template database](/blog/postgres-template-database-vs-task-sandbox). Copies do not keep the settings from step 3, so set them again on each one.
 
-Cleanup is part of the test, not a janitor task after the test.
+To remove everything:
 
-PostgreSQL's database creation docs note that the current role becomes the owner of the new database and that the owner can remove it later, including the objects inside it (https://www.postgresql.org/docs/current/manage-ag-createdb.html). That is useful, but it is not sufficient for an agent workflow. The cleanup operation should know exactly which database and role it created.
+```bash
+dropdb --if-exists quick_test
+dropdb --force shop_test
+dropuser shop_app
+dropuser shop_owner
+```
 
-A safe cleanup path should:
+## When a coding agent writes the SQL
 
-- Delete only databases tracked by the workflow.
-- Delete the scoped role connected to that database.
-- Refuse to delete arbitrary names the agent invents.
-- Support TTL-based cleanup for interrupted sessions.
-- Report cleanup failures clearly.
+The same setup works, with one more rule: give the agent only the `shop_app` connection string. It can then change rows in the test database, but it cannot create databases or turn row-level security off.
 
-This is where a task-scoped [database sandbox](/blog/what-is-database-sandbox) is cleaner than a manually named test database. The sandbox has an owner, a TTL, labels, and metadata. If the agent stops halfway through a task, the cleanup process still has something concrete to inspect.
+Two limits apply. If your policies read a setting such as `app.tenant_id`, the agent can change that setting and see any tenant, so do not treat them as a barrier against it. And all of this needs a server that asks for passwords. Some local installs let anyone on the machine log in as `postgres`. The errors it sees are also the errors production would give.
 
-## A complete agent SQL proof loop
+Also check what else that login can reach on the server. By default, any login can connect to every database. [Limit a user to one database](/blog/per-sandbox-postgres-roles-coding-agents) shows how to close that.
 
-Here is the operational checklist:
+[PGSandbox](/), which publishes this guide, gives each test run or agent task its own temporary PostgreSQL server, copied from a template you build. It is in beta and [by invitation](/waitlist), for made-up data only. It does not match production by itself: you get one login, which owns the tables it creates, and names sort by character code, as in the quick database above. Set the time zone and timeouts yourself, and use the method on this page when tenant policies or sort order matter.
 
-1. Create a fresh Postgres test database for the task.
-2. Create a scoped login role for that database.
-3. Apply migrations or restore the approved source shape.
-4. Seed the smallest useful dataset.
-5. Run the generated SQL as the scoped role.
-6. Capture bounded output and errors.
-7. Compare schema before and after when schema changed.
-8. Delete the database and role. For interrupted runs, a scoped `cleanup_expired` call (manual or scheduled) removes sandboxes after their TTL expires; TTL alone does not delete anything.
+## Common errors
 
-With PGSandbox, the same loop maps to the product surface:
+| Error | Cause | Fix |
+| --- | --- | --- |
+| `permission denied to create database` | Your login lacks `CREATEDB` | Run `createdb` as an administrator |
+| `new collation ... is incompatible` | The database was copied from `template1` | Add `--template template0` |
+| `invalid LC_COLLATE locale name` | The operating system lacks that locale | Install it, or use ICU if production does |
+| `permission denied for table` | A grant is missing | Fix the migration, because production needs it too |
+| `database ... is being accessed by other users` | A connection is still open | `dropdb --force` |
 
-1. Use `create_database` for a blank task database.
-2. Use `clone_database` when realistic source state is required.
-3. Use repo workflow tools to run migrations or seed commands.
-4. Use `run_sql` for bounded SQL execution.
-5. Use `describe_schema` or schema digests for structural proof.
-6. Use `delete_database` or `cleanup_expired` for cleanup.
+## What we tested
 
-That mapping is the practical difference between a generic Postgres test database and a database test harness for coding agents.
+On December 31, 2026 we took the commands and SQL from this page and ran them on new PostgreSQL 17.12 and 18.7 servers on Linux. The query in step 5 also ran on 14.25. We ran `pg_dump` against 17.12 only. The schema had two tables and five customers. Both databases were on the same server, so "production" here means a database configured the way steps 2 and 3 describe.
 
-## Common mistakes
-
-The first mistake is using a shared development database because it is already configured. Shared state makes agent proof hard to trust. The query may pass because of leftover rows, or fail because another developer changed the same data.
-
-The second mistake is using one powerful connection string for setup, migrations, and agent SQL. PostgreSQL roles are the boundary. Use lifecycle authority to create the database, then task authority to run the work.
-
-The third mistake is cloning more data than the proof needs. A test database can still leak data through prompts, logs, tool outputs, and PR notes. Temporary does not mean harmless.
-
-The fourth mistake is skipping cleanup. A stale test database becomes an undocumented environment. The next agent may discover it, use it, and build a proof on old state.
-
-## FAQ
-
-### Is a Postgres test database the same as a database sandbox?
-
-Not always. A Postgres test database is any database used for test work. A database sandbox has an explicit isolation contract: authority, state, data, time, and cleanup. For agent-generated SQL, that contract matters more than the name.
-
-### Should every agent task get its own database?
-
-No. Use a dedicated database when the task needs execution proof against real Postgres behavior. For documentation edits, code reading, or pure query explanation, a database may add work without improving confidence.
-
-### Can I use Docker instead?
-
-Yes. A containerized Postgres service is a good test boundary for many teams. PGSandbox is useful when you already have a Postgres host or managed local cluster and want the smaller unit to be a task database and role, not a whole new database server. For the tradeoff in detail, read the [Testcontainers vs disposable Postgres sandboxes comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes).
-
-### Should an agent ever test against production?
-
-Routine agent SQL should not run against production. If a production source is needed for a clone, use explicit human approval, a read-only source path, and masking or reduction where possible. The agent should validate against the destination sandbox, not mutate the source.
-
-### What should I link in a pull request?
-
-Link the sandbox proof, not a raw credential. A useful PR note says which sandbox was created, which migration or SQL ran, what result came back, and whether cleanup succeeded. Never paste an unmasked database URL.
+We tested password logins on 17.12. We did not test operating system locales such as `en_US.UTF-8`, the Docker image, managed providers or the hosted PGSandbox service. What we say about those comes from their documentation or, for PGSandbox, its source code.

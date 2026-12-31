@@ -130,7 +130,7 @@ Then decide whether to run a bounded proof query:
 
 That split keeps the review clean. The EXPLAIN plan says what Postgres intends to do. The bounded read proof says what rows came back. A mutation should have a separate, explicit reason and a task database where the damage is contained.
 
-The [Postgres test database guide](/blog/how-to-create-postgres-test-database-agent-sql) covers the broader proof loop for generated SQL. EXPLAIN belongs near the front of that loop, before the agent treats execution output as validation.
+The [Postgres test database guide](/blog/how-to-create-postgres-test-database-agent-sql) shows how to set up a database with the same login, locale and settings as production. Run EXPLAIN there first, before the agent treats execution output as validation.
 
 ## Step 1: create a sandbox before planning agent SQL
 

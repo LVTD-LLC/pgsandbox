@@ -271,7 +271,7 @@ No. Use `TRUNCATE ... RESTART IDENTITY` or a template copy if a test depends on 
 
 ### Can parallel tests share one database?
 
-With rollback, often, since uncommitted rows stay invisible to other connections. Unique values and locks can still collide. With `DELETE` or `TRUNCATE`, no. Give each worker its own database.
+With rollback, often, since uncommitted rows stay invisible to other connections. Unique values and locks can still collide. With `DELETE` or `TRUNCATE`, no. Give each worker its own database. [Creating a test database that matches production](/blog/how-to-create-postgres-test-database-agent-sql) covers the setup.
 
 ## How we tested
 

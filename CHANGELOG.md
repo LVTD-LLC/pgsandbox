@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-31
+
+- Rewrite the Postgres test database post as a tested guide: set up the login, locale and settings to match production, compare the two databases with one query, and stop a reset that points at the wrong database. Link it from three related posts.
+
 ## 2026-12-30
 
 - Keep words whole in blog, docs and legal tables on phones; a table that is too wide scrolls inside its own box.
