@@ -130,7 +130,7 @@ pub fn layout_with_metadata(
                             main { (page.body) }
                             footer class="site-footer" {
                                 div class="footer-inner" {
-                                    span class="muted" { "© " (legal::COMPANY) ". " a href=(attribution::URL) { (attribution::CREDIT) } }
+                                    span class="muted" { "© " (time::OffsetDateTime::now_utc().year()) " " (legal::COMPANY) ". " a href=(attribution::URL) { (attribution::CREDIT) } }
                                     nav aria-label="Footer" {
                                         a class="muted" href="/contact" { "Contact" }
                                         a class="muted" href="/terms" { "Terms" }
@@ -226,7 +226,7 @@ fn footer() -> Markup {
                 }
                 div class="footer-inner" {
                     span class="muted" {
-                        "© " (legal::COMPANY) ". "
+                        "© " (time::OffsetDateTime::now_utc().year()) " " (legal::COMPANY) ". "
                         // Optional attribution: remove this link if you prefer.
                         a href=(attribution::URL) { (attribution::CREDIT) }
                     }
