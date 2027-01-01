@@ -108,7 +108,7 @@ Use this checklist:
 - **Your tests are JavaScript, single-connection, and speed matters most:** PGlite.
 - **Your tests need locks, concurrent transactions, pools, or roles, and one language's test framework owns them:** an embedded-postgres library for that language.
 - **A coding agent needs a writable database for one task, or CI runs several commands against one database:** a disposable sandbox such as PGSandbox.
-- **You already run Testcontainers and like it:** keep it. The [Testcontainers comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes) covers when a container per suite is the better boundary.
+- **You already run Testcontainers and like it:** keep it. The guide to [Testcontainers alternatives without Docker](/blog/testcontainers-vs-disposable-postgres-sandboxes) says when a container is the better choice.
 
 You can combine them. Plenty of teams run PGlite for fast unit tests and a real server for the integration suite. The rule of thumb is that the test proving concurrent behavior must run against a real server.
 

@@ -1,205 +1,290 @@
 +++
-title = "Testcontainers vs Disposable Postgres Sandboxes"
+title = "Testcontainers Alternatives for Postgres, Without Docker"
 slug = "testcontainers-vs-disposable-postgres-sandboxes"
-description = "Testcontainers Postgres and PGSandbox both give each test run a full, throwaway PostgreSQL server. Compare setup, Docker needs, migrations, cleanup and limits."
+description = "Five ways to give tests a real Postgres without Docker, tested: what each needs, how it copies a schema, and what it leaves running when a test is killed."
 author = "PGSandbox Team"
 date = "2026-07-03"
 draft = false
 +++
-Testcontainers and PGSandbox both give a test run its own full PostgreSQL server that disappears afterwards. Testcontainers starts that server from a Docker image inside your test code. PGSandbox copies a prebuilt cluster template on a Linux host with no Docker involved, so the schema and fixtures are already in place when the run starts.
+Testcontainers needs a container runtime. On a machine without one, the Node and Python libraries stop before any database exists:
 
-Choose Testcontainers when your tests already run Docker or need other services next to Postgres. Choose a disposable sandbox when you only need PostgreSQL, Docker is unavailable or unwanted, or replaying migrations at the start of every run is the slow part.
+```text
+Error: Could not find a working container runtime strategy
+```
 
-| Need | Better fit |
+```text
+DockerException: Error while fetching server API version: ('Connection aborted.', FileNotFoundError(2, 'No such file or directory'))
+```
+
+If you can install Docker, or a compatible runtime such as Podman or Colima, that is the smallest change. Testcontainers documents the [settings for each runtime](https://java.testcontainers.org/supported_docker_environment/), and notes that alternative runtimes are not actively tested in its main development workflow.
+
+If you can't, or you only use containers to get a Postgres, these are the options:
+
+| Your situation | Use |
 | --- | --- |
-| Postgres plus Redis, Kafka or other services in one test | Testcontainers |
-| Tests already run with a Docker runtime available | Testcontainers |
-| No Docker on the CI runner or developer machine | PGSandbox runner |
-| Every run should start with migrations and seed data already applied | PGSandbox template |
-| A trusted agent or script needs a short-lived connection string | PGSandbox runner |
+| JavaScript tests that need one connection | PGlite |
+| Node tests that need a real server | `embedded-postgres` on npm |
+| Python tests, PostgreSQL installed on the machine | `pytest-postgresql` |
+| Any language, and a Postgres server is already running | Template database and `createdb -T` |
+| Several commands or an agent need one private server | PGSandbox |
+| Tests also need Redis, Kafka or another service | Stay with Testcontainers |
 
-## What Testcontainers gives you
+PGSandbox is our product. The other four are free and often the better choice.
 
-Testcontainers is a library for tests that need real dependencies instead of mocks or in-memory substitutes, wrapped in Docker containers ([getting started](https://testcontainers.com/getting-started/)). The Postgres module starts a PostgreSQL container from test code and hands you its connection details.
+*Published July 3, 2026. Rewritten January 1, 2027.*
 
-The official [PostgreSQL module page](https://testcontainers.com/modules/postgresql/) lists one dependency and one start call per language. Two of them:
+We ran all five on a Linux machine with no Docker, as an ordinary user, with the same schema: 40 migrations and 20,000 orders. We did not test Java or Go; they have their own section near the end.
+
+## What a killed test run leaves behind
+
+Testcontainers starts a helper container called Ryuk that removes containers after the test process dies. Without Docker there is no Ryuk, so check this before you switch.
+
+We stopped each test run in three ways and looked for a running server and leftover data:
+
+| Option | Ctrl-C (`SIGINT`) | `SIGTERM` | `SIGKILL` |
+| --- | --- | --- | --- |
+| PGlite, in memory | Nothing to leave | Nothing to leave | Nothing to leave |
+| `embedded-postgres` (npm) | Clean | Clean | **Server and data stay** |
+| `pytest-postgresql` | Clean | **Server and data stay** | **Server and data stay** |
+| `createdb -T` script below | Clean | Clean | One database stays |
+| PGSandbox runner with `trap` | Not tested | Clean | Stays until its time limit, then removed |
+
+The PGlite row follows from how it works: the database is memory inside the test process. We ran the other rows.
+
+Three details matter in practice:
+
+- **`pytest-postgresql` cleans up in fixture teardown.** Python exits on `SIGTERM` without running it.
+- **`embedded-postgres` can't clean up after `process.exit()` or an uncaught error.** Both left the server running. Call `await server.stop()` in a `finally` block or your test runner's global teardown, and avoid options that force the process to exit.
+- **`embedded-postgres` gives its cleanup five seconds.** On a slow disk, PostgreSQL took longer to shut down, and the data directory stayed after Ctrl-C and `SIGTERM` even with `persistent: false`. With `fsync=off`, as in the example below, it finished in time.
+
+This matters most on laptops and self-hosted CI runners, where the machine outlives the job. When you cancel a GitHub Actions run, the signals go to the step's shell, not to your test command, and the runner then kills what is left ([cancellation reference](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation)). Treat a cancelled job like the `SIGKILL` column.
+
+### Sweep leftovers before the next run
+
+Give each CI job or checkout its own directory for test clusters, then clear it at the start of the next run:
 
 ```bash
-pip install testcontainers[postgres]
+#!/usr/bin/env bash
+# sweep.sh: stop servers and delete data that a killed test run left in TEST_PG_ROOT
+set -euo pipefail
+: "${TEST_PG_ROOT:?set it to a directory used only by this job}"
+PGBIN=${PGBIN:-/usr/lib/postgresql/17/bin}
+[[ -x $PGBIN/pg_ctl ]] || { echo "pg_ctl not found in $PGBIN" >&2; exit 1; }
+mkdir -p -- "$TEST_PG_ROOT"
+find "$TEST_PG_ROOT/" -path '*/global/pg_control' -printf '%h\n' |
+while read -r global; do
+  data=${global%/global}
+  if "$PGBIN/pg_ctl" -D "$data" status >/dev/null 2>&1; then
+    "$PGBIN/pg_ctl" -D "$data" -m immediate -w stop
+  fi
+  rm -rf -- "$data"
+done
+```
+
+It deletes every PostgreSQL data directory under `TEST_PG_ROOT`. Never point it at a directory that holds a database you want, or one that another running job uses. It needs GNU `find` and `pg_ctl` from a PostgreSQL server package. In our tests it removed the leftovers of both `embedded-postgres` and `pytest-postgresql`. It does not touch databases made with `createdb -T`.
+
+## PGlite: Postgres inside the Node process
+
+[PGlite](https://pglite.dev/docs/about) is PostgreSQL compiled to WebAssembly. There is no server, port or password. Load the schema once and clone it for each test:
+
+```js
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+
+const template = new PGlite();
+await template.exec(readFileSync('schema.sql', 'utf8'));
+
+const db = await template.clone(); // one per test
+await db.query('DELETE FROM orders');
+
+await db.close();
+await template.close(); // after the last test
+```
+
+After the delete, the clone had no orders and the template still had 20,000.
+
+Close every instance. Without the two `close()` calls, our Node process printed its result and then never exited.
+
+Check two things first:
+
+- **The PostgreSQL version.** PGlite 0.6.4 reported `19.0`. If production runs 17, your tests run on a different major version.
+- **Connections.** PGlite has a single exclusive connection, so it can't test locks, pools or two transactions at once. The [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests) covers that limit.
+
+## embedded-postgres: a real server from npm
+
+The [`embedded-postgres`](https://www.npmjs.com/package/embedded-postgres) package ships PostgreSQL binaries and starts a normal server. Choose the version yourself: a plain `npm i embedded-postgres` gave us PostgreSQL 19. To match a production server on 17:
+
+```bash
+npm i --save-dev embedded-postgres@17.12.0-beta.19
+```
+
+Every current release is marked `beta`. The first three numbers are the PostgreSQL version.
+
+```js
+// db.mjs
+import EmbeddedPostgres from 'embedded-postgres';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = process.env.TEST_PG_ROOT; // one directory per CI job
+export const server = new EmbeddedPostgres({
+  databaseDir: join(mkdtempSync(join(root, 'run-')), 'data'),
+  port: Number(process.env.TEST_PG_PORT ?? 54329),
+  persistent: false,
+  autoRehydrateSymlinks: true,
+  initdbFlags: ['--encoding=UTF8', '--locale=C'],
+  postgresFlags: ['-c', 'fsync=off'], // throwaway data only
+  onLog() {},
+});
+
+await server.initialise();
+await server.start();
+await server.createDatabase('app_template');
+const setup = server.getPgClient('app_template');
+await setup.connect();
+await setup.query(readFileSync('schema.sql', 'utf8'));
+await setup.end();
+
+export async function freshDatabase(name) {
+  const admin = server.getPgClient();
+  await admin.connect();
+  await admin.query(`CREATE DATABASE "${name}" TEMPLATE app_template`);
+  await admin.end();
+  return server.getPgClient(name);
+}
+```
+
+Call `freshDatabase('test_1')` in each test, close every client, and call `await server.stop()` in your global teardown. Create `TEST_PG_ROOT` before the run; `sweep.sh` does that too. Two runs at the same time need different ports.
+
+The package needs its install script to create symbolic links. If your npm blocks install scripts, `autoRehydrateSymlinks: true` creates the links at startup instead.
+
+## pytest-postgresql: fixtures for Python
+
+[`pytest-postgresql`](https://github.com/dbfixtures/pytest-postgresql) starts the PostgreSQL server installed on your machine, loads your schema into a template database, and gives each test a copy:
+
+```bash
+pip install pytest-postgresql "psycopg[binary]"
 ```
 
 ```python
-with PostgresContainer("postgres:16") as postgres:
-    engine = sqlalchemy.create_engine(postgres.get_connection_url())
+from pathlib import Path
+from pytest_postgresql import factories
+
+pg_server = factories.postgresql_proc(
+    executable="/usr/lib/postgresql/17/bin/pg_ctl",
+    load=[Path("schema.sql")],   # loaded once, into a template database
+)
+db = factories.postgresql("pg_server")   # a fresh copy for every test
+
+
+def test_delete_all(db):
+    db.execute("DELETE FROM orders")
+    db.commit()
+    assert db.execute("SELECT count(*) FROM orders").fetchone()[0] == 0
+
+
+def test_orders_are_back(db):
+    assert db.execute("SELECT count(*) FROM orders").fetchone()[0] == 20000
+```
+
+Both tests pass in that order, even though the first one commits its delete.
+
+You need the PostgreSQL server package, not only the client tools. Set `executable` if you have more than one version. To keep the data where `sweep.sh` can find it, run `pytest --basetemp="$TEST_PG_ROOT/pytest"`. `TEST_PG_ROOT` must exist. Pytest empties the `pytest` directory inside it when it starts, so use that for nothing else.
+
+## createdb -T: copies on a server you already have
+
+If a development or CI server is already running, you need no library. Load the schema into a database called `app_template` once, then wrap any test command:
+
+```bash
+#!/usr/bin/env bash
+# with-copy.sh: run a command against a fresh copy of app_template
+set -euo pipefail
+name="test_$(date +%s)_$$_$RANDOM"
+createdb -T app_template "$name"
+trap 'dropdb --force --if-exists "$name" || echo "could not drop $name" >&2' EXIT
+PGDATABASE=$name "$@"
 ```
 
 ```bash
-npm install @testcontainers/postgresql --save-dev
+./with-copy.sh npm test
 ```
 
-```js
-const container = await new PostgreSqlContainer("postgres:13.3-alpine").start();
+The command's exit code is kept. Your tests must read `PGDATABASE`, or build their connection string from it. `dropdb --force` needs PostgreSQL 13 or later, and the login needs the `CREATEDB` permission.
+
+The copy fails while anything is connected to the template:
+
+```text
+ERROR:  source database "app_template" is being accessed by other users
 ```
 
-The same page covers Java, Go, .NET and Rust. Every variant makes the same assumptions:
+After a hard kill, list the copies that stayed. The number after `test_` is the start time in Unix seconds:
 
-- A Docker-compatible runtime is reachable from the test process. Testcontainers for Java documents this requirement, with local Docker or Testcontainers Cloud as options ([supported environments](https://java.testcontainers.org/supported_docker_environment/)).
-- The image tag in code decides the PostgreSQL version. The runtime pulls the image if it is not cached.
-- Each container is a full PostgreSQL server that starts empty. Your test setup applies the schema.
-- The container stops when the `with` block, test scope or explicit `stop()` call ends.
+```bash
+psql -d postgres -Atc "SELECT datname FROM pg_database WHERE datname ~ '^test_[0-9]+_'"
+```
 
-The lifecycle follows test code. The JUnit 5 lifecycle guide explains that a static container starts once per test class, while an instance container starts before each test method and stops afterwards ([container lifecycle](https://testcontainers.com/guides/testcontainers-container-lifecycle/)). You can also call `start()` and `stop()` yourself ([manual lifecycle control](https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/)).
+Drop the old ones with `dropdb --force NAME`.
 
-For an integration suite that already has Docker, this setup is short and reliable. The test is the owner and the container is the fixture.
+The copies share one server, so roles and server settings are shared too. See [how template copies work](/blog/postgres-template-database-vs-task-sandbox) and [four ways to reset a database between tests, timed](/blog/reset-postgres-database-between-tests).
 
-## What a disposable PGSandbox cluster gives you
+## PGSandbox: a private server per run
 
-PGSandbox gives each run a fresh PostgreSQL cluster copied from a template. In PostgreSQL terms, a cluster is the collection of databases managed by one running server instance ([creating a database cluster](https://www.postgresql.org/docs/current/creating-cluster.html)). So the unit is the same as in Testcontainers: a whole server, not a database inside someone else's server.
+PGSandbox copies a whole stopped server, not one database. Each run gets its own roles and settings, and a time limit that removes it if your script dies.
 
-There are two ways to run it:
-
-1. The open-source [runner](https://github.com/LVTD-LLC/pgsandbox), a single Python script called `./pgsandbox`. It runs on Linux as a non-root user and needs Python 3, GNU coreutils and the PostgreSQL server tools. `PGBIN` points at those tools and defaults to `/usr/lib/postgresql/17/bin`. The runner's CI covers PostgreSQL 13 to 18.
-2. The hosted API at pgsandbox.dev, currently in beta, used through the `./pg-cloud` wrapper in the same repo.
-
-The differences from Testcontainers are on the setup side:
-
-- **No Docker.** The runner starts an ordinary `postgres` process from the server tools on the host.
-- **Template first.** You build a template once from your migration and seed files. Each run copies that stopped cluster, so it starts with the schema and fixtures already applied.
-- **PostgreSQL only.** There are no other services. If a test needs Redis next to Postgres, the sandbox does not start it.
-
-## The runner flow
-
-Build the template once per template version:
+The open-source [runner](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) needs Linux, Python 3, GNU coreutils and the PostgreSQL server tools. Its `build` command takes your migration files in order, and `create` starts a copy. This example also uses `jq`:
 
 ```bash
 export PGBIN=/usr/lib/postgresql/17/bin
-./pgsandbox build orders-v1 migrations/*.sql seed.sql --extension pgcrypto
-```
+./pgsandbox build orders-v1 migrations/*.sql seed.sql
 
-Each SQL file runs in its own `psql` session with `ON_ERROR_STOP`, in order, as the non-superuser `sandbox` role. Extensions are created first, as superuser. The runner accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp` for `--extension`, provided the server packages are installed. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers setup.
-
-Then create one copy per test run:
-
-```bash
-run=$(./pgsandbox create orders-v1)            # prints JSON {"id","url","expires"}
+run=$(./pgsandbox create orders-v1 --ttl 900)
 id=$(jq -r .id <<<"$run")
 trap './pgsandbox delete "$id"' EXIT
 export DATABASE_URL=$(jq -r .url <<<"$run")    # never log it
 npm test
 ```
 
-`create` copies the template cluster with `cp -a --reflink=auto`. That is copy-on-write on filesystems that support reflinks and a full copy elsewhere. The copy gets its own `postgres` process with no TCP listener, only a private Unix socket in a directory with mode 0700. The runner sets a random SCRAM password for the `sandbox` login role and prints the connection URL.
+We killed the owning shell of a run that had a 20-second limit. The run was still there just after the kill and gone when we checked a minute later. Schedule `./pgsandbox reap` in cron as well, because a reboot also stops the timer.
 
-The `trap` deletes the run when the shell exits, whether the tests pass or fail. Your test code reads `DATABASE_URL` instead of a container object.
+What you give up:
 
-## Cleanup and TTL
+- **Linux only, and one trusted account.** It is not a boundary for untrusted code.
+- **No superuser.** Tests connect as `sandbox`, which can't create databases or change server settings. `embedded-postgres`, PGlite and `pytest-postgresql` all gave us a superuser. That is convenient, but it hides missing grants.
+- **No extensions that need a superuser.** `--extension` accepts `pgcrypto`, `citext`, `hstore` and `uuid-ossp`. Your SQL files can create other trusted extensions, such as `pg_trgm`, if they are installed.
+- **A new template name for every schema change.** You can't rebuild an existing one.
 
-In Testcontainers, cleanup is tied to the test lifecycle. When the process exits, the container is stopped.
+The hosted version needs no PostgreSQL on your machine and works through an [API](/docs/api), a [GitHub Action](/docs/github-actions) or [MCP tools for agents](/docs/mcp). It is in beta and by invitation: [join the waitlist](/waitlist). Use synthetic data only.
 
-The runner has three layers:
+## Java and Go
 
-- `./pgsandbox delete ID` stops and removes a run. The `trap` above calls it.
-- Every run has a deadline. `--ttl SECONDS` accepts 1 to 10800 and defaults to 10800, three hours. A detached timer stops and deletes the run when the deadline passes, even if your script never called `delete`.
-- `./pgsandbox reap` removes expired runs. Schedule it in cron as a fallback for reboots or interrupted timers:
+We did not run these. This is what their documentation says:
 
-```
-* * * * * /opt/pgsandbox/pgsandbox reap
-```
+- **Java:** [zonkyio/embedded-postgres](https://github.com/zonkyio/embedded-postgres) runs native binaries without Docker. It has JUnit rules, and can prepare a Flyway or Liquibase schema once and copy it for each test. Its default is PostgreSQL 14.25, so set the version you use in production.
+- **Go:** version 2 of [fergusstrange/embedded-postgres](https://github.com/fergusstrange/embedded-postgres) needs Go 1.26 or later. It starts a PostgreSQL server for one test, or one shared by the suite. A separate supervisor process stops PostgreSQL if the test process is killed, which covers the gap in the table above. Its command-line tool does the same for other languages: `embedded-postgres exec -- npm test`.
 
-Templates persist until you remove them. The [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md) covers the details.
+## When to stay with Testcontainers
 
-## Migrations: replay every run, or build once
+- **You test against several services.** One library starts Postgres, Redis and Kafka the same way.
+- **You need the exact image you deploy,** with its extensions and operating system libraries. Sort order, for example, depends on those libraries.
+- **Docker is already on every machine,** and the suite is fast enough.
+- **You want cleanup after a hard kill** without writing a script.
 
-This is the biggest practical difference.
-
-A Testcontainers Postgres container starts as an empty server. Most suites then run their migration tool or an init script before the first test. That keeps the setup honest, but the work repeats on every run and grows with the migration history.
-
-A PGSandbox template moves that work to build time. Every `create` starts from a cluster where the migrations and seed data have already run. The trade-off is versioning. A template name cannot be rebuilt:
-
-```text
-Template exists; use a new version name
-```
-
-When a migration, fixture, extension or PostgreSQL major version changes, build a new template such as `orders-v2`. One approach is to derive the name from a hash of the migration files, so CI builds a new template only when they change.
-
-If you want to verify the migrations themselves, keep a job that replays them on an empty server. The [migration testing guide](/blog/database-migration-testing-agent-pr) covers that check.
-
-## Isolation and permissions
-
-Both tools isolate at the server level. Two Testcontainers containers share nothing but the Docker host. Two PGSandbox runs share nothing but the template they were copied from and the host they run on.
-
-We checked this with the runner and PostgreSQL 17.12 for this post. We created two copies of a template with two seed rows, deleted every row in the first copy, and the second copy still had two rows. Because each run is a whole cluster, cluster-wide objects such as roles and server settings belong to that run alone.
-
-Inside a run, tests connect as `sandbox`, which is not a superuser and owns the `postgres` database:
-
-```sql
-select current_user, rolsuper from pg_roles where rolname = current_user;
---  sandbox | f
-
-create database scratch;
--- ERROR:  permission denied to create database
-```
-
-Testcontainers images usually give you the superuser `postgres` role, or one you configure. If your tests create extra databases, change server settings or need superuser features, check whether that still works as `sandbox` before you switch. PostgreSQL's [`CREATE DATABASE` docs](https://www.postgresql.org/docs/current/sql-createdatabase.html) explain that the caller needs superuser or `CREATEDB`.
-
-## The hosted option
-
-If the machine running tests is not Linux, or you do not want to install PostgreSQL server tools, the hosted API runs the same model on PGSandbox workers:
-
-```bash
-./pg-cloud --version 17 --extension pgcrypto -- psql -c 'select version()'
-./pg-cloud --template orders-v1 --ttl 900 -- npm test
-```
-
-The wrapper needs `uv` and a `PGSANDBOX_API_KEY` from your account settings. It provisions a database and sets `DATABASE_URL` and the libpq variables such as `PGHOST` and `PGPORT` for the child command. It bridges a private loopback port to the worker over an authenticated WebSocket on HTTPS, so there is no public database port and no SSH key. It requests deletion even when the tests fail.
-
-The beta has firm limits: 3 live databases and 5 stored templates per account, 1 MiB requests, 320 MiB of temporary storage per cluster, and the extensions `pgcrypto`, `uuid-ossp`, `hstore`, `citext`, `pg_trgm` and `btree_gist`. Running databases may be lost during maintenance, and HTTP 429 responses should be retried with backoff. See the [API docs](/docs/api) before wiring it into CI.
-
-## Side-by-side
-
-| Dimension | Testcontainers Postgres | PGSandbox |
-| --- | --- | --- |
-| Unit of isolation | Full server in a container | Full cluster copied from a template |
-| Runtime needed | Docker-compatible container runtime | Linux, Python 3, coreutils, PostgreSQL server tools; or the hosted beta |
-| Version choice | Image tag in code | `PGBIN` on the runner; `--version` 13 to 18 when hosted |
-| Starting state | Empty server; tests apply schema | Template with migrations and seed applied |
-| Connection | Read from the container object | `DATABASE_URL` from `create` or set by `pg-cloud` |
-| Login role | Usually superuser | Non-superuser `sandbox` |
-| Cleanup | Test scope or `stop()` | `delete`, TTL timer, `reap` in cron |
-| Other services | Any container image | PostgreSQL only |
-
-## Limits to know before switching
-
-- **Linux only.** The runner needs a Linux host and runs as a non-root user.
-- **Trusted single account.** The runner is built for one trusted Linux account with trusted inputs. It is not a multi-tenant service for untrusted code. Use synthetic data only, never production data or secrets.
-- **Extensions.** The runner accepts four extensions. The hosted beta accepts six.
-- **No extra services.** Keep Testcontainers for tests that need more than Postgres.
-- **Agents.** The hosted [MCP server](/docs/mcp) lets an agent build a template, start a database from it, run SQL in it and delete it. On the runner, create a short-lived run and pass a trusted agent the connection string.
-
-## Using both
-
-They do not compete for every job. A common split is to keep Testcontainers for the suites that start several services, and move Postgres-only integration tests to template copies so they skip Docker and migration replay. Both hand the test process a connection string, so the test code changes little. Often only the fixture that produces the URL changes.
-
-For a step-by-step version of the PGSandbox side, see [running integration tests against a disposable Postgres database](/blog/run-integration-tests-disposable-postgres-database). If you want to avoid a server process entirely, the [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests) compares in-process options.
+If slow migrations are the only problem, you can keep Testcontainers and copy a template database inside its container. Start one container per suite, load the schema once, and create a copy for each test.
 
 ## FAQ
 
-### Is PGSandbox a replacement for Testcontainers?
+### Can Testcontainers run without Docker?
 
-For Postgres-only tests on Linux, it can be. For tests that need other containers, no. Testcontainers manages any image, and PGSandbox manages PostgreSQL clusters only.
+Not without some container runtime. It needs one that is compatible with the Docker API, on your machine or through Testcontainers Cloud. Podman, Colima and Rancher Desktop work with [extra settings](https://java.testcontainers.org/supported_docker_environment/). With rootless Podman, the documentation tells you to turn Ryuk off, so you lose the cleanup after a kill.
 
-### Do I need Docker for PGSandbox?
+### Which option is fastest?
 
-No. The runner starts PostgreSQL from the server tools installed on the host. The hosted option runs on PGSandbox workers and needs only the `pg-cloud` wrapper and an API key.
+We don't publish timings here, because our test machine was busy and the numbers moved too much. What decides it is how often you load the schema. All five load it once and copy it after that.
 
-### Is it faster than Testcontainers?
+### Is SQLite or a mock good enough?
 
-That depends on your disk, reflink support, template size and how long your migrations take. Measure on your own CI. The structural difference is that a template copy skips the migration replay, and the runner skips the image pull and container startup.
+For code that only needs something to answer a query, maybe. Constraints, locks, types and SQL syntax differ, so a test that is about Postgres behavior should run on Postgres.
 
-### Can I use Testcontainers' container reuse instead?
+### How was this tested?
 
-Testcontainers for Java can keep containers running between executions, but the feature needs manual opt-in and no stop call ([reuse docs](https://java.testcontainers.org/features/reuse/)). State then carries over between runs unless you reset it. A template copy gives each run a fresh starting state.
-
-### Where do I start?
-
-Follow the [runner guide](https://github.com/LVTD-LLC/pgsandbox/blob/main/RUNNER.md), build a template from your migration files, and wrap one test command with `create`, `trap` and `delete`. The hosted beta is by invitation: [join the waitlist](/waitlist).
+On Debian with PostgreSQL 17.12, PGlite 0.6.4, `embedded-postgres` 17.12.0-beta.19, `pytest-postgresql` 11.0.0, Testcontainers for Node 12.2.4 and for Python 4.16.0. macOS and Windows were not tested.
