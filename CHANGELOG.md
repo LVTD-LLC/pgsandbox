@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-01 — Copyright year
+
+- Show the current year automatically in the site footer.
+
 ## 2027-01-01
 
 - Rewrite the Testcontainers comparison as a tested guide to running Postgres tests without Docker: five options with working examples, what each leaves running when a test is killed, and a script that clears leftovers. The URL is unchanged.
