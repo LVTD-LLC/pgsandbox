@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027-01-01
+
+- Rewrite the Testcontainers comparison as a tested guide to running Postgres tests without Docker: five options with working examples, what each leaves running when a test is killed, and a script that clears leftovers. The URL is unchanged.
+- Remove the site-wide blog banner about an earlier command-line tool. The posts that use it already carry their own note.
+- Delete four empty files left in the blog folder.
+
 ## 2026-12-31
 
 - Rewrite the Postgres test database post as a tested guide: set up the login, locale and settings to match production, compare the two databases with one query, and stop a reset that points at the wrong database. Link it from three related posts. Correct the number of differences in its description.

@@ -268,7 +268,7 @@ Only if you plan to use one. If your team only moves forward, write down what yo
 
 ### Can I use Testcontainers for this?
 
-Yes. What matters is the starting point: the old schema with awkward rows, not an empty database. The [Testcontainers comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes) covers the difference.
+Yes. What matters is the starting point: the old schema with awkward rows, not an empty database. If you can't run Docker, see the [Testcontainers alternatives for Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes).
 
 ### Can I use a copy of production?
 

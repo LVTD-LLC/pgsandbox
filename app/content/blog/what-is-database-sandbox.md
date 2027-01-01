@@ -47,7 +47,7 @@ This is fast and needs no extra infrastructure. The limit is the boundary itself
 
 Testcontainers starts real dependencies in throwaway containers from test code. Its docs describe on-demand isolated infrastructure where each pipeline runs with its own set of services, avoiding test data pollution (https://testcontainers.com/getting-started/).
 
-The boundary is a whole Postgres server, so commits, multiple connections, and server settings all behave normally. The costs are a container runtime on every machine and CI runner, and the work of loading schema and fixtures into each fresh container. The [Testcontainers vs disposable Postgres sandboxes comparison](/blog/testcontainers-vs-disposable-postgres-sandboxes) goes into when that tradeoff is worth it.
+The boundary is a whole Postgres server, so commits, multiple connections, and server settings all behave normally. The costs are a container runtime on every machine and CI runner, and the work of loading schema and fixtures into each fresh container. The guide to [running Postgres tests without Docker](/blog/testcontainers-vs-disposable-postgres-sandboxes) compares five options and says when to stay with containers.
 
 If Docker is not available, in-process options exist too. PGlite runs a WASM build of Postgres inside a JavaScript process, and embedded-postgres libraries start a real server from test code. The [embedded Postgres vs PGlite comparison](/blog/embedded-postgres-vs-pglite-for-tests) covers what each can prove.
 
