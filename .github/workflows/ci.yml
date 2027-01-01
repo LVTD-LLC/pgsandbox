@@ -22,7 +22,7 @@ jobs:
       matrix:
         version: [13, 14, 15, 16, 17, 18]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: |
           docker run --rm -v "$PWD:/src:ro" -w /src postgres:${{ matrix.version }}-bookworm bash -ec '
             apt-get update -qq
