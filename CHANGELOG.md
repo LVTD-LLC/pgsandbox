@@ -1,5 +1,9 @@
 # Changelog
 
+## 2027-01-02 — PGlite guide
+
+- Rewrite the embedded Postgres and PGlite comparison as a tested guide: 12 concurrency and session checks on both, four PGlite surprises, and one test file that runs on either. The URL is unchanged. Update the links to it in two related posts.
+
 ## 2027-01-02 — Section links
 
 - Give every blog and docs heading an id, made the way GitHub makes them, so links to a section work. 17 posts had links that did nothing.

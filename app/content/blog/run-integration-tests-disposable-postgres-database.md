@@ -10,7 +10,7 @@ To run integration tests in a disposable Postgres database, create a fresh datab
 
 This guide shows that flow with the open-source [PGSandbox runner](https://github.com/LVTD-LLC/pgsandbox): build a template once, copy it for every run, and clean up with a shell `trap` plus a TTL. It also shows the hosted `./pg-cloud` option for jobs that should not install PostgreSQL server tools.
 
-If your tests already start containers, compare this with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes). If you want the database inside the test process, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests). PGlite allows only one connection at a time, so it cannot run lock, isolation or deadlock tests that need several real sessions.
+If your tests already start containers, compare this with [Testcontainers Postgres](/blog/testcontainers-vs-disposable-postgres-sandboxes). If you want the database inside the test process, see [embedded Postgres vs PGlite](/blog/embedded-postgres-vs-pglite-for-tests). PGlite has one session, so lock, isolation and deadlock tests can pass on it without testing anything.
 
 ## What a disposable test database needs
 

@@ -108,7 +108,7 @@ Close every instance. Without the two `close()` calls, our Node process printed 
 Check two things first:
 
 - **The PostgreSQL version.** PGlite 0.6.4 reported `19.0`. If production runs 17, your tests run on a different major version.
-- **Connections.** PGlite has a single exclusive connection, so it can't test locks, pools or two transactions at once. The [embedded Postgres vs PGlite guide](/blog/embedded-postgres-vs-pglite-for-tests) covers that limit.
+- **Connections.** PGlite has a single exclusive connection, so it can't test locks, pools or two transactions at once. Some of those tests pass anyway: see [12 checks on PGlite and embedded Postgres](/blog/embedded-postgres-vs-pglite-for-tests#12-checks-on-pglite-and-a-real-server).
 
 ## embedded-postgres: a real server from npm
 
