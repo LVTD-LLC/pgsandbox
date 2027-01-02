@@ -47,6 +47,7 @@ app/                 The product. Edit freely.
   build.rs             rebuild when Markdown content changes
   content/blog/        Markdown posts with TOML front matter
   src/blog.rs          optional blog parsing, validation, startup rendering, RSS
+  src/markdown.rs      Markdown to HTML with heading ids, shared by blog and docs
   src/main.rs          CLI: serve (default) | migrate | admin grant/revoke
   src/lib.rs           AppState, build()
   src/routes.rs        router + handlers

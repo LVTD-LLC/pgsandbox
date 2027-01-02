@@ -1,7 +1,6 @@
 //! Repository Markdown, validated and rendered once at startup.
 use anyhow::{Context, Result, ensure};
 use maud::{Markup, PreEscaped};
-use pulldown_cmark::{Event, Options, Parser};
 use rust_embed::Embed;
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -144,19 +143,12 @@ fn parse(source: &str) -> Result<(FrontMatter, Document)> {
                 .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())),
         "invalid docs slug"
     );
-    let events =
-        Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES).map(|event| match event {
-            Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
-            other => other,
-        });
-    let mut body = String::new();
-    pulldown_cmark::html::push_html(&mut body, events);
     let page = Document {
         title: meta.title.clone(),
         slug: meta.slug.clone(),
         description: meta.description.clone(),
         path: if meta.slug == "welcome" { "/docs".into() } else { format!("/docs/{}", meta.slug) },
-        body: PreEscaped(body),
+        body: PreEscaped(crate::markdown::render(markdown)),
         markdown: markdown.trim().to_owned(),
         order: meta.order,
         section: meta.section,
@@ -194,6 +186,7 @@ fn demote_headings(markdown: &str, levels: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pulldown_cmark::{Event, Parser};
     fn source(slug: &str, order: u32, draft: bool) -> (String, String) {
         (
             format!("{slug}.md"),
@@ -210,6 +203,9 @@ mod tests {
             assert!(docs.pages.iter().any(|page| page.slug == slug), "missing option guide: {slug}");
         }
         let paths: HashSet<_> = docs.pages.iter().map(|page| page.path.as_str()).chain(["/docs"]).collect();
+        crate::markdown::assert_fragments_resolve(
+            docs.pages.iter().chain([&docs.welcome]).map(|page| (page.path.as_str(), page.body.0.as_str())),
+        );
         for name in Content::iter() {
             let content = Content::get(&name).unwrap();
             let text = std::str::from_utf8(&content.data).unwrap();
@@ -234,7 +230,7 @@ mod tests {
         .unwrap();
         assert_eq!(docs.pages.iter().map(|p| p.slug.as_str()).collect::<Vec<_>>(), ["first", "second"]);
         let body = docs.pages[0].body.clone().into_string();
-        assert!(body.contains("<h2>Start here</h2>"));
+        assert!(body.contains("<h2 id=\"start-here\">Start here</h2>"));
         assert!(body.contains("<strong>Rust</strong>"));
         assert!(!body.contains("<script>"));
     }

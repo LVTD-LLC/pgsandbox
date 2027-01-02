@@ -582,7 +582,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
     assert_eq!(docs.welcome.path, "/docs");
     assert_eq!(docs.pages[0].slug, "getting-started");
     assert!(index.contains("<h1>Welcome to PGSandbox</h1>"));
-    assert!(index.contains("<h2>What is PGSandbox?</h2>"));
+    assert!(index.contains("<h2 id=\"what-is-pgsandbox\">What is PGSandbox?</h2>"));
     assert!(index.contains("rel=\"canonical\" href=\"http://test.local/docs\""));
     assert!(index.contains(&format!("name=\"description\" content=\"{}\"", docs.welcome.description)));
     assert!(!index.contains("href=\"/docs/welcome\""));
@@ -618,7 +618,7 @@ async fn docs_render_navigation_metadata_and_not_found(pool: PgPool) {
         assert!(page.contains(&format!("name=\"description\" content=\"{}\"", doc.description)));
         assert_eq!(page.matches("aria-current=\"page\"").count(), 1);
         assert!(page.contains(&format!("href=\"{}\" aria-current=\"page\"", doc.path)));
-        assert!(page.contains("<h2>"));
+        assert!(page.contains("<h2 id="));
     }
     for accept in ["text/html", "text/markdown"] {
         let req = Request::get("/docs/missing").header(header::ACCEPT, accept).body(Body::empty()).unwrap();

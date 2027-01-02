@@ -3,7 +3,6 @@
 use anyhow::{Context, Result, ensure};
 use axum::body::Bytes;
 use maud::{Markup, PreEscaped, html};
-use pulldown_cmark::{Event, Options, Parser};
 use rust_embed::Embed;
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -92,14 +91,6 @@ fn parse(source: &str) -> Result<(FrontMatter, Post)> {
     let date = Date::parse(&meta.date, format_description!("[year]-[month]-[day]"))?;
     // RSS 2.0 dates use RFC 2822, which requires a year of at least 1900.
     ensure!(date.year() >= 1900, "date must be in 1900 or later");
-    let mut body = String::new();
-    let events =
-        Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES).map(|event| match event {
-            // Articles are trusted repo content, but raw HTML isn't needed for writing.
-            Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
-            other => other,
-        });
-    pulldown_cmark::html::push_html(&mut body, events);
     let post = Post {
         title: meta.title.clone(),
         slug: meta.slug.clone(),
@@ -108,7 +99,7 @@ fn parse(source: &str) -> Result<(FrontMatter, Post)> {
         date,
         display_date: date.format(format_description!("[month repr:long] [day padding:none], [year]"))?,
         path: format!("/blog/{}", meta.slug),
-        body: PreEscaped(body),
+        body: PreEscaped(crate::markdown::render(markdown)),
     };
     Ok((meta, post))
 }
@@ -152,7 +143,10 @@ mod tests {
 
     #[test]
     fn embedded_posts_are_valid() {
-        Blog::load("https://example.com").unwrap();
+        let blog = Blog::load("https://example.com").unwrap();
+        crate::markdown::assert_fragments_resolve(
+            blog.posts.iter().map(|post| (post.path.as_str(), post.body.0.as_str())),
+        );
     }
 
     #[test]
@@ -168,7 +162,7 @@ mod tests {
         .unwrap();
         assert_eq!(blog.posts.iter().map(|p| p.slug.as_str()).collect::<Vec<_>>(), ["new", "old"]);
         let body = blog.posts[0].body.clone().into_string();
-        assert!(body.contains("<h2>Start here</h2>"));
+        assert!(body.contains("<h2 id=\"start-here\">Start here</h2>"));
         assert!(body.contains("<strong>Rust</strong>"));
         assert!(body.contains("language-rust"));
         assert!(body.contains("1 &lt; 2"));

@@ -43,6 +43,8 @@ pub mod console;
 pub mod docs;
 mod errors;
 pub mod jobs;
+#[cfg(any(feature = "blog", feature = "docs"))]
+mod markdown;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 #[cfg(feature = "api")]
