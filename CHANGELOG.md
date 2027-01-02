@@ -1,5 +1,10 @@
 # Changelog
 
+## 2027-01-02 — Section links
+
+- Give every blog and docs heading an id, made the way GitHub makes them, so links to a section work. 17 posts had links that did nothing.
+- Correct five section links that pointed at headings that do not exist. A test now fails when a blog or docs page links to a missing section.
+
 ## 2027-01-01 — Copyright year
 
 - Show the current year automatically in the site footer.

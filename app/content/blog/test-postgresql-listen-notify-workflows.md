@@ -27,14 +27,14 @@ The workflow is:
 
 ## In this guide
 
-- [Understand the transaction contract](#what-a-postgresql-listen-notify-test-must-prove)
+- [Understand the transaction contract](#what-a-postgresql-listennotify-test-must-prove)
 - [Use the Notification Delivery Proof](#the-notification-delivery-proof)
-- [Run the deterministic harness](#run-a-deterministic-psycopg-listen-notify-test)
+- [Run the deterministic harness](#run-a-deterministic-psycopg-listennotify-test)
 - [Test trigger-driven notifications](#test-the-real-trigger-or-publisher-path)
 - [Run it in a disposable database](#run-the-proof-with-pgsandbox)
 - [Handle queue and payload limits](#test-operational-boundaries-separately)
-- [Record review evidence](#pr-ready-listen-notify-proof)
-- [Answer common questions](#postgresql-listen-notify-testing-faq)
+- [Record review evidence](#pr-ready-listennotify-proof)
+- [Answer common questions](#postgresql-listennotify-testing-faq)
 
 ## What a PostgreSQL LISTEN/NOTIFY test must prove
 

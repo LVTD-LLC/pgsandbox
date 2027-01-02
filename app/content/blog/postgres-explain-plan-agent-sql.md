@@ -265,7 +265,7 @@ Use the migration workflow first:
 
 The [database migration testing workflow](/blog/database-migration-testing-agent-pr) covers that PR gate. The [schema snapshot guide](/blog/postgres-schema-snapshots-agent-migration-reviews) goes deeper on named before/after checkpoints and compact diffs.
 
-When the migration adds a filtered access path, use the [PostgreSQL partial-index testing guide](/blog/test-postgresql-partial-indexes) to inspect the installed predicate, compare eligible and ineligible plans, and exercise writes that cross the predicate. That proof keeps index existence, planner selection, and partial uniqueness as separate review claims. For a named parameterized application query, use the [same-session node-postgres proof](/blog/test-postgresql-partial-indexes#check-a-named-node-postgres-query-in-one-session); a literal plan alone does not establish its cached-plan behavior.
+When the migration adds a filtered access path, use the [PostgreSQL partial-index testing guide](/blog/test-postgresql-partial-indexes) to inspect the installed predicate, compare eligible and ineligible plans, and exercise writes that cross the predicate. That proof keeps index existence, planner selection, and partial uniqueness as separate review claims. For a named parameterized application query, use the [same-session node-postgres proof](/blog/test-postgresql-partial-indexes#check-prepared-statements-in-one-session); a literal plan alone does not establish its cached-plan behavior.
 
 EXPLAIN fits inside that workflow when the review question is performance or access path:
 
